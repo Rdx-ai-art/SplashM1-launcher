@@ -14,6 +14,7 @@ struct SplashConfiguration: Codable, Equatable {
     var maxImagePixels: String = ""
     var noWebUI: Bool = false
     var customFlags: [String] = []
+    var selectedEngineVersion: String? = nil
 
     // Server performance flags
     var idleRelease: String = ""

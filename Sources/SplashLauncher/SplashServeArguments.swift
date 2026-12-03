@@ -29,22 +29,18 @@ enum SplashServeArguments {
             let parts = flag.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
             arguments.append(contentsOf: parts)
         }
-        // Local model flags (Splash 1.5.0+)
+        // Local model flags (Splash 1.5.0+) — only for local/ models
         if configuration.model.hasPrefix("local/") {
-            // Local model: point to source dir and draft from Splash registry
             if let resolvedPath = SplashModelDiscovery.resolvedDirectories[configuration.model] {
                 arguments += ["--model-dir", resolvedPath]
+            } else if !configuration.localModelDir.isEmpty {
+                arguments += ["--model-dir", configuration.localModelDir]
             }
             if !configuration.localDraftModel.isEmpty {
                 arguments += ["--draft-model", configuration.localDraftModel]
             } else if let draftPath = SplashModelDiscovery.resolvedDraftDirectories[configuration.model] {
                 arguments += ["--draft-model", draftPath]
             }
-            if !configuration.localMmproj.isEmpty { arguments += ["--mmproj", configuration.localMmproj] }
-        } else if !configuration.localModelDir.isEmpty {
-            // User-specified local model path
-            if !configuration.localModelDir.isEmpty { arguments += ["--model-dir", configuration.localModelDir] }
-            if !configuration.localDraftModel.isEmpty { arguments += ["--draft-model", configuration.localDraftModel] }
             if !configuration.localMmproj.isEmpty { arguments += ["--mmproj", configuration.localMmproj] }
         }
         return arguments

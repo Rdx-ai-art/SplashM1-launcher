@@ -46,6 +46,8 @@ final class SplashProcessController: ObservableObject {
     @Published private(set) var logs = ""
     /// The most recent finished request reported in this server session's output.
     @Published private(set) var lastRequest: SplashRequestMetrics?
+    /// True while a request is being processed (between "Started" and "Done" log lines).
+    @Published private(set) var isRequestActive = false
     @Published private(set) var hasAPIKey = false
     @Published private(set) var keyErrorMessage: String?
     @Published private(set) var executable: SplashExecutable?
@@ -169,8 +171,21 @@ final class SplashProcessController: ObservableObject {
         catch { launchErrorMessage = "Could not read API key: \(error.localizedDescription)"; return }
 
         let process = Process()
-        process.executableURL = executable.url
-        process.arguments = SplashServeArguments.serveArguments(configuration)
+        var serveArgs = SplashServeArguments.serveArguments(configuration)
+
+        // If a specific engine version is selected, use its Python + launcher directly
+        if let selectedVersion = configuration.selectedEngineVersion, !selectedVersion.isEmpty {
+            if let version = SplashVersionDiscovery.installedVersions().first(where: { $0.name == selectedVersion }) {
+                let command = SplashVersionDiscovery.launchCommand(for: version, arguments: serveArgs)
+                process.executableURL = URL(fileURLWithPath: command.executable)
+                process.arguments = command.args
+            } else {
+                launchErrorMessage = "Engine version '\(selectedVersion)' not found."; return
+            }
+        } else {
+            process.executableURL = executable.url
+            process.arguments = serveArgs
+        }
         var environment = ProcessInfo.processInfo.environment
         environment.removeValue(forKey: "SPLASH_API_KEY")
         if let key { environment["SPLASH_API_KEY"] = key }
@@ -330,7 +345,13 @@ final class SplashProcessController: ObservableObject {
         var buffer = partialLogLine + data
         while let newline = buffer.firstIndex(of: UInt8(ascii: "\n")) {
             let line = String(decoding: buffer[buffer.startIndex..<newline], as: UTF8.self)
-            if let request = SplashRequestMetrics(logLine: line) { lastRequest = request }
+            if line.contains("Started ·") {
+                isRequestActive = true
+            }
+            if let request = SplashRequestMetrics(logLine: line) {
+                lastRequest = request
+                isRequestActive = false
+            }
             buffer = Data(buffer[buffer.index(after: newline)...])
         }
         // Request lines are short; a long unterminated line (e.g. a progress bar) is not one.
@@ -377,6 +398,7 @@ final class SplashProcessController: ObservableObject {
         statusRequestInFlight = false
         status = nil
         statusErrorMessage = nil
+        isRequestActive = false
         readiness = .stopped
     }
 
@@ -389,10 +411,21 @@ final class SplashProcessController: ObservableObject {
 
     /// Runs `splash --version` on the discovered executable to identify the server version.
     func probeServerVersion() {
-        guard let executablePath = executable?.path else { return }
         let task = Process()
-        task.executableURL = URL(fileURLWithPath: executablePath)
-        task.arguments = ["--version"]
+        var versionArgs: [String] = ["--version"]
+
+        // Use the selected version's Python + launcher if specified
+        if let selectedVersion = configuration.selectedEngineVersion, !selectedVersion.isEmpty,
+           let version = SplashVersionDiscovery.installedVersions().first(where: { $0.name == selectedVersion }) {
+            let command = SplashVersionDiscovery.launchCommand(for: version, arguments: versionArgs)
+            task.executableURL = URL(fileURLWithPath: command.executable)
+            task.arguments = command.args
+        } else {
+            guard let executablePath = executable?.path else { return }
+            task.executableURL = URL(fileURLWithPath: executablePath)
+            task.arguments = versionArgs
+        }
+
         let pipe = Pipe()
         task.standardOutput = pipe
         do {

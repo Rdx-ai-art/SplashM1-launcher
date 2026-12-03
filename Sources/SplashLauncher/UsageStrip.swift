@@ -167,9 +167,8 @@ struct SidebarMetrics: View {
     let load: SystemLoad?
     let decode: Double?
     let prefill: Double?
-
-    /// Only show speeds when the GPU is actively working (indicating live inference).
-    private var isActive: Bool { (load?.gpu ?? 0) > 5 }
+    let decodeActive: Bool
+    let prefillActive: Bool
 
     var body: some View {
         if let load {
@@ -185,15 +184,15 @@ struct SidebarMetrics: View {
                 SidebarRow(label: "MEM", percent: load.memoryPercent, value: load.memoryLabel)
                 Divider().padding(.vertical, 2)
                 HStack(spacing: 6) {
-                    Text("Decode").font(.caption2).foregroundStyle(.secondary)
-                    Text(isActive ? (decode.map { String(format: "%.1f", $0) } ?? "—") : "—")
+                    Text("Decode").font(.caption2).foregroundStyle(decodeActive ? .red : .secondary)
+                    Text(decodeActive ? (decode.map { String(format: "%.1f", $0) } ?? "—") : "—")
                         .font(.caption2).monospacedDigit()
-                        .foregroundStyle(isActive && decode != nil ? .primary : .tertiary)
+                        .foregroundStyle(decodeActive && decode != nil ? .primary : .tertiary)
                     Spacer()
-                    Text("Prefill").font(.caption2).foregroundStyle(.secondary)
-                    Text(isActive ? (prefill.map { String(format: "%.1f", $0) } ?? "—") : "—")
+                    Text("Prefill").font(.caption2).foregroundStyle(prefillActive ? .red : .secondary)
+                    Text(prefillActive ? (prefill.map { String(format: "%.1f", $0) } ?? "—") : "—")
                         .font(.caption2).monospacedDigit()
-                        .foregroundStyle(isActive && prefill != nil ? .primary : .tertiary)
+                        .foregroundStyle(prefillActive && prefill != nil ? .primary : .tertiary)
                 }
             }
             .padding(.horizontal, 5)

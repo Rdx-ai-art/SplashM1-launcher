@@ -30,6 +30,10 @@ final class SplashModelPreparer: ObservableObject {
     /// Full path to the splash-m1 executable. Set by the caller.
     var executablePath: String = "splash-m1"
 
+    /// Optional: path to the launcher.py script. When set, the command becomes:
+    /// `executablePath -u launcherPath serve ...` instead of `executablePath serve ...`
+    var launcherPath: String? = nil
+
     /// Runs Splash to download and prepare a local model.
     /// The outputHandler callback receives each line of output.
     func prepare(
@@ -48,13 +52,23 @@ final class SplashModelPreparer: ObservableObject {
         }
 
         let executable = executablePath
-        var args = [
-            "serve",
-            "--model", modelId,
-            "--model-dir", modelDirectory,
-            "--port", String(port),
-            "--no-webui",
-        ]
+        var args: [String]
+        if let launcherPath {
+            args = ["-u", launcherPath, "serve",
+                "--model", modelId,
+                "--model-dir", modelDirectory,
+                "--port", String(port),
+                "--no-webui",
+            ]
+        } else {
+            args = [
+                "serve",
+                "--model", modelId,
+                "--model-dir", modelDirectory,
+                "--port", String(port),
+                "--no-webui",
+            ]
+        }
         if let draftModel { args += ["--draft-model", draftModel] }
         if let mmproj { args += ["--mmproj", mmproj] }
         if let maxMemory, !maxMemory.isEmpty { args += ["--max-memory", maxMemory] }
@@ -167,6 +181,12 @@ final class SplashModelPreparer: ObservableObject {
     func stop() {
         process?.terminate()
         process = nil
+        state = .idle
+    }
+
+    /// Resets the preparer to idle state (e.g. after user discards the result).
+    func reset() {
+        stop()
     }
 
     private func shellQuote(_ arg: String) -> String {

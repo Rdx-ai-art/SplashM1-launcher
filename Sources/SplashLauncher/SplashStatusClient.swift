@@ -37,6 +37,13 @@ struct SplashStatus: Decodable, Equatable {
         }
     }
 
+    struct Scheduler: Decodable, Equatable {
+        let prefilling: Int?
+        let decoding: Int?
+    }
+
+    let scheduler: Scheduler?
+
     let metrics: Metrics?
     /// Informational only: decoding must not fail if a future Splash changes or drops it.
     let schemaVersion: Int?
@@ -50,8 +57,9 @@ struct SplashStatus: Decodable, Equatable {
 
     init(schemaVersion: Int? = nil, ready: Bool, maximumContextTokens: Int?, memoryPressure: String?,
          instance: Instance? = nil, http: HTTP? = nil, memoryActual: MemoryActual? = nil,
-         memoryGovernor: MemoryGovernor? = nil, metrics: Metrics? = nil) {
+         memoryGovernor: MemoryGovernor? = nil, metrics: Metrics? = nil, scheduler: Scheduler? = nil) {
         self.metrics = metrics
+        self.scheduler = scheduler
         self.schemaVersion = schemaVersion
         self.ready = ready
         self.maximumContextTokens = maximumContextTokens
@@ -67,7 +75,7 @@ struct SplashStatus: Decodable, Equatable {
         case ready
         case maximumContextTokens = "maximum_context_tokens"
         case memoryPressure = "memory_pressure"
-        case instance, http, metrics
+        case instance, http, metrics, scheduler
         case memoryActual = "memory_actual"
         case memoryGovernor = "memory_governor"
     }

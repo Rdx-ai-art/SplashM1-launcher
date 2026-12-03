@@ -14,10 +14,15 @@ struct SettingsPage: View {
     @State private var localModelDir: String = ""
     @State private var localDraftModel: String = ""
     @State private var localMmproj: String = ""
-    @State private var preparerState: SplashModelPreparer.State = .idle
+    @StateObject private var preparer = SplashModelPreparer()
     @State private var preparerOutput: String = ""
     @State private var showingPrepareProgress = false
     @State private var isPreparing = false
+    @State private var showingDraftDownload = false
+    @State private var draftDownloadId = ""
+    @State private var draftDownloading = false
+    @State private var draftDownloadOutput = ""
+    @State private var draftDownloadProgress: Double = 0
     @State private var confirmingDelete: SplashModelStorage.Model?
     @State private var showingDeleteConfirm = false
 
@@ -132,6 +137,19 @@ struct SettingsPage: View {
                         .accessibilityLabel("Port")
                         .disabled(controller.state.isRunning)
                 }
+                HStack {
+                    SettingLabel("Engine version",
+                                 helpText: "Which Splash engine build to run. Defaults to the latest installed (current).")
+                    Picker("", selection: $controller.configuration.selectedEngineVersion) {
+                        Text("Latest (current)").tag(String?.none)
+                        ForEach(SplashVersionDiscovery.installedVersions()) { version in
+                            Text(version.label).tag(String?.some(version.name))
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 230)
+                    .disabled(controller.state.isRunning)
+                }
             }
 
             Panel("Local Model Preparation", symbol: "folder.badge.plus") {
@@ -168,12 +186,14 @@ struct SettingsPage: View {
                 
                 // Draft model
                 SettingLabel("Draft model",
-                             helpText: "Leave blank for Splash to download the supported/compatible draft model.")
+                             helpText: "A draft/speculative model for faster generation. Use 'Download…' to fetch a compatible one from the Hub, or 'Choose…' to select a local one.")
                 HStack(spacing: 8) {
                     Button("Choose…") { chooseDraftModel() }
                         .disabled(isLocked)
+                    Button("Download…") { downloadDraftModel() }
+                        .disabled(isLocked)
                     if localDraftModel.isEmpty {
-                        Text("Auto (Splash will download a compatible draft)")
+                        Text("No draft selected")
                             .foregroundStyle(.tertiary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     } else {
@@ -203,91 +223,86 @@ struct SettingsPage: View {
                             .help(localMmproj)
                     }
                 }
-                if !preparerState.isFinal {
-                    if case .preparing(let progress) = preparerState {
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                ProgressView(value: progress)
-                                    .frame(width: 200)
-                                Text("\(Int(progress * 100))%")
-                                    .font(.callout).monospacedDigit()
-                            }
-                            Text("Preparing model… Splash will download and prepare the weights.")
-                                .font(.caption).foregroundStyle(.secondary)
-                            Button("Stop") {
-                                isPreparing = false
-                                preparerState = .idle
-                                preparerOutput = ""
-                            }
-                        }
-                    }
-                } else if preparerState.isFinal {
-                    switch preparerState {
-                    case .ready(let modelId):
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .foregroundStyle(.green)
-                                Text("Model \(modelId) is ready.").font(.callout.weight(.medium))
-                            }
-                            Text("The model has been prepared and can now be selected and started.")
-                                .font(.caption).foregroundStyle(.secondary)
-                            if !preparerOutput.isEmpty {
-                                Text(preparerOutput.prefix(200) + (preparerOutput.count > 200 ? "…" : ""))
-                                    .font(.caption).monospaced().foregroundStyle(.tertiary)
-                            }
-                            HStack {
-                                Button("Save & add to models list") {
-                                    controller.configuration.localModelId = modelId
-                                    controller.configuration.localModelDir = localModelDir
-                                    controller.configuration.localDraftModel = localDraftModel
-                                    controller.configuration.localMmproj = localMmproj
-                                    controller.configuration.model = modelId
-                                    refreshModels()
-                                    preparerState = .idle
-                                    preparerOutput = ""
-                                }
-                                .buttonStyle(.borderedProminent)
-                                Button("Start Splash with this model") {
-                                    controller.configuration.localModelId = modelId
-                                    controller.configuration.localModelDir = localModelDir
-                                    controller.configuration.localDraftModel = localDraftModel
-                                    controller.configuration.localMmproj = localMmproj
-                                    preparerState = .idle
-                                    preparerOutput = ""
-                                    controller.start()
-                                }
-                                .buttonStyle(.borderedProminent)
-                                .tint(SplashTheme.accent)
-                                Button("Discard") {
-                                    preparerState = .idle
-                                    preparerOutput = ""
-                                }
-                                .buttonStyle(.link)
-                            }
-                        }
-                    case .failed(let message):
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Image(systemName: "xmark.circle.fill")
-                                    .foregroundStyle(.red)
-                                Text("Preparation failed").font(.callout.weight(.medium))
-                            }
-                            Text(message).font(.caption).foregroundStyle(.red)
-                            Button("Try again") {
-                                preparerState = .idle
-                                preparerOutput = ""
-                            }
-                                .buttonStyle(.link)
-                        }
-                    default:
-                        EmptyView()
-                    }
-                } else {
+                switch preparer.state {
+                case .idle:
                     Button("Prepare model") {
                         prepareLocalModel()
                     }
+                    .buttonStyle(.borderedProminent)
                     .disabled(!localModelReady || isLocked || isPreparing)
+                case .preparing(let progress):
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            ProgressView(value: progress)
+                                .frame(width: 200)
+                            Text("\(Int(progress * 100))%")
+                                .font(.callout).monospacedDigit()
+                        }
+                        Text("Preparing model… Splash will download and prepare the weights.")
+                            .font(.caption).foregroundStyle(.secondary)
+                        Button("Stop") {
+                            isPreparing = false
+                            preparer.reset()
+                            preparerOutput = ""
+                        }
+                    }
+                case .ready(let modelId):
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(.green)
+                            Text("Model \(modelId) is ready.").font(.callout.weight(.medium))
+                        }
+                        Text("The model has been prepared and can now be selected and started.")
+                            .font(.caption).foregroundStyle(.secondary)
+                        if !preparerOutput.isEmpty {
+                            Text(preparerOutput.prefix(200) + (preparerOutput.count > 200 ? "…" : ""))
+                                .font(.caption).monospaced().foregroundStyle(.tertiary)
+                        }
+                        HStack {
+                            Button("Save & add to models list") {
+                                controller.configuration.localModelId = modelId
+                                controller.configuration.localModelDir = localModelDir
+                                controller.configuration.localDraftModel = localDraftModel
+                                controller.configuration.localMmproj = localMmproj
+                                controller.configuration.model = modelId
+                                refreshModels()
+                                preparer.reset()
+                                preparerOutput = ""
+                            }
+                            .buttonStyle(.borderedProminent)
+                            Button("Start Splash with this model") {
+                                controller.configuration.localModelId = modelId
+                                controller.configuration.localModelDir = localModelDir
+                                controller.configuration.localDraftModel = localDraftModel
+                                controller.configuration.localMmproj = localMmproj
+                                preparer.reset()
+                                preparerOutput = ""
+                                controller.start()
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(SplashTheme.accent)
+                            Button("Discard") {
+                                preparer.reset()
+                                preparerOutput = ""
+                            }
+                            .buttonStyle(.link)
+                        }
+                    }
+                case .failed(let message):
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.red)
+                            Text("Preparation failed").font(.callout.weight(.medium))
+                        }
+                        Text(message).font(.caption).foregroundStyle(.red)
+                        Button("Try again") {
+                            preparer.reset()
+                            preparerOutput = ""
+                        }
+                            .buttonStyle(.link)
+                    }
                 }
             }
 
@@ -553,6 +568,44 @@ struct SettingsPage: View {
         } message: {
             Text("This will remove the model and its source files. This action cannot be undone.")
         }
+        .sheet(isPresented: $showingDraftDownload) {
+            VStack(spacing: 16) {
+                Text(draftDownloading ? "Downloading draft…" : "Download draft model")
+                    .font(.headline)
+                if draftDownloading {
+                    ProgressView(value: draftDownloadProgress)
+                        .frame(width: 320)
+                    Text("\(Int(draftDownloadProgress * 100))%")
+                        .font(.callout).monospacedDigit()
+                    if !draftDownloadOutput.isEmpty {
+                        Text(String(draftDownloadOutput.suffix(120)))
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                            .frame(maxWidth: 380, alignment: .leading)
+                            .lineLimit(2)
+                    }
+                    Button("Cancel") {
+                        showingDraftDownload = false
+                    }
+                } else {
+                    TextField("Drafter's HF repo ID (e.g. incoai/Inkling-2-Mini-DFlash2)", text: $draftDownloadId)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 380)
+                    HStack {
+                        Button("Cancel") {
+                            showingDraftDownload = false
+                        }
+                        Button("Download") {
+                            draftDownloadProgress = 0
+                            executeDraftDownload()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(draftDownloadId.isEmpty)
+                    }
+                }
+            }
+            .padding(24)
+        }
     }
     
     private func refreshCacheSizes() {
@@ -709,6 +762,80 @@ struct SettingsPage: View {
         }
     }
 
+    private func downloadDraftModel() {
+        draftDownloadId = ""
+        draftDownloadOutput = ""
+        showingDraftDownload = true
+    }
+
+    private func executeDraftDownload() {
+        guard !draftDownloadId.isEmpty else { return }
+        draftDownloading = true
+        draftDownloadOutput = ""
+
+        let process = Process()
+        let hfPath = [
+            "/opt/homebrew/bin/hf",
+            "/usr/local/bin/hf",
+            NSHomeDirectory() + "/.local/bin/hf",
+            "/Library/Frameworks/Python.framework/Versions/3.11/bin/hf",
+            "/Library/Frameworks/Python.framework/Versions/3.12/bin/hf",
+            "/Library/Frameworks/Python.framework/Versions/3.13/bin/hf",
+        ].first(where: { FileManager.default.fileExists(atPath: $0) }) ?? "hf"
+        process.executableURL = URL(fileURLWithPath: hfPath)
+        // No --local-dir: uses default HF cache (~/.cache/huggingface/hub/)
+        process.arguments = ["download", draftDownloadId]
+
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = pipe
+
+        var output = Data()
+        pipe.fileHandleForReading.readabilityHandler = { handle in
+            let data = handle.availableData
+            guard !data.isEmpty else { return }
+            output.append(data)
+            let text = String(decoding: output, as: UTF8.self)
+            Task { @MainActor in
+                self.draftDownloadOutput = text
+                // Parse percentage from hf/tqdm progress output
+                if let match = text.range(of: #"\d{1,3}%"#) {
+                    let percentStr = text[match].dropLast()
+                    if let percent = Double(percentStr), percent > 0 {
+                        self.draftDownloadProgress = min(percent / 100.0, 1.0)
+                    }
+                }
+            }
+        }
+
+        process.terminationHandler = { _ in
+            DispatchQueue.main.async {
+                self.draftDownloading = false
+                self.showingDraftDownload = false
+                // Resolve the HF cache snapshot path:
+                // ~/.cache/huggingface/hub/models--author--name/snapshots/<ref>/
+                let parts = self.draftDownloadId.components(separatedBy: "/")
+                guard parts.count == 2 else { return }
+                let cacheDir = FileManager.default.homeDirectoryForCurrentUser
+                    .appendingPathComponent(".cache/huggingface/hub/models--\(parts[0])--\(parts[1])")
+                let refsMain = cacheDir.appendingPathComponent("refs/main")
+                if let commitHash = try? FileManager.default.destinationOfSymbolicLink(atPath: refsMain.path) {
+                    let snapshotPath = cacheDir.appendingPathComponent("snapshots/\(commitHash)")
+                    if FileManager.default.fileExists(atPath: snapshotPath.path) {
+                        self.localDraftModel = snapshotPath.path
+                    }
+                }
+            }
+        }
+
+        do {
+            try process.run()
+        } catch {
+            draftDownloading = false
+            draftDownloadOutput = "Failed to start 'hf': \(error.localizedDescription)\nIs the HuggingFace CLI installed? (brew install hf)"
+        }
+    }
+
     private func chooseMmproj() {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = false
@@ -748,35 +875,30 @@ struct SettingsPage: View {
 
     private func prepareLocalModel() {
         isPreparing = true
-        preparerState = .preparing(progress: 0)
         preparerOutput = ""
 
-        Task {
-            let preparer = SplashModelPreparer()
-            preparer.port = 8002
-            preparer.executablePath = controller.executable?.path ?? "splash-m1"  // Use a different port to avoid conflicts
+        // Configure the stored preparer with the selected engine version
+        preparer.port = 8002
+        if let selectedVersion = controller.configuration.selectedEngineVersion, !selectedVersion.isEmpty,
+           let version = SplashVersionDiscovery.installedVersions().first(where: { $0.name == selectedVersion }) {
+            preparer.executablePath = version.pythonPath
+            preparer.launcherPath = version.launcherPath
+        } else {
+            preparer.executablePath = controller.executable?.path ?? "splash-m1"
+            preparer.launcherPath = nil
+        }
 
-            let modelId = localModelId.isEmpty ? "local/default" : localModelId
+        let modelId = localModelId.isEmpty ? "local/default" : localModelId
 
-            await withTaskGroup(of: Void.self) { group in
-                group.addTask {
-                    await preparer.prepare(
-                        modelId: modelId,
-                        modelDirectory: localModelDir,
-                        draftModel: localDraftModel.isEmpty ? nil : localDraftModel,
-                        mmproj: localMmproj.isEmpty ? nil : localMmproj,
-                        maxMemory: nil
-                    ) { line in
-                        Task { @MainActor in
-                            preparerOutput += line + "\n"
-                        }
-                    }
-                }
-            }
-
-            await MainActor.run {
-                isPreparing = false
-                preparerState = preparer.state
+        preparer.prepare(
+            modelId: modelId,
+            modelDirectory: localModelDir,
+            draftModel: localDraftModel.isEmpty ? nil : localDraftModel,
+            mmproj: localMmproj.isEmpty ? nil : localMmproj,
+            maxMemory: nil
+        ) { line in
+            Task { @MainActor in
+                self.preparerOutput += line + "\n"
             }
         }
     }

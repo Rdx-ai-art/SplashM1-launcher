@@ -135,7 +135,7 @@ struct ContentView: View {
                 }
             }
             Spacer()
-            SidebarMetrics(load: systemLoad.load, decode: controller.status?.metrics?.decodeTokensPerSecond, prefill: controller.status?.metrics?.prefillTokensPerSecond)
+            SidebarMetrics(load: systemLoad.load, decode: controller.status?.metrics?.decodeTokensPerSecond, prefill: controller.status?.metrics?.prefillTokensPerSecond, decodeActive: (controller.status?.scheduler?.decoding ?? 0) > 0, prefillActive: (controller.status?.scheduler?.prefilling ?? 0) > 0)
             VStack(alignment: .leading, spacing: 12) {
                 StatusBadge(controller: controller)
                 Text("Always within reach")
