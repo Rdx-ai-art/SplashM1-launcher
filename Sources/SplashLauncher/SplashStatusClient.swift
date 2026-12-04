@@ -28,12 +28,54 @@ struct SplashStatus: Decodable, Equatable {
         let decodeOutputTokens: Int?
         let prefillTokensPerSecond: Double?
         let decodeTokensPerSecond: Double?
+        let draftedTokens: Int64?
+        let acceptedDraftTokens: Int64?
+        let draftAcceptanceRate: Double?
+        let ttftMs: PercentileMetric?
+        let itlMs: PercentileMetric?
 
         enum CodingKeys: String, CodingKey {
             case prefillInputTokens = "prefill_input_tokens"
             case decodeOutputTokens = "decode_output_tokens"
             case prefillTokensPerSecond = "prefill_tokens_per_second"
             case decodeTokensPerSecond = "decode_tokens_per_second"
+            case draftedTokens = "drafted_tokens"
+            case acceptedDraftTokens = "accepted_draft_tokens"
+            case draftAcceptanceRate = "draft_acceptance_rate"
+            case ttftMs = "ttft_ms"
+            case itlMs = "itl_ms"
+        }
+    }
+
+    struct PercentileMetric: Decodable, Equatable {
+        let p50: Double?
+        let p95: Double?
+        let samples: Int?
+    }
+
+    struct CacheMetrics: Decodable, Equatable {
+        let lookups: Int?
+        let hits: Int?
+        let hitRate: Double?
+        let reusedTokens: Int64?
+        let kvHitTokens: Int64?
+
+        enum CodingKeys: String, CodingKey {
+            case lookups, hits
+            case hitRate = "hit_rate"
+            case reusedTokens = "reused_tokens"
+            case kvHitTokens = "kv_hit_tokens"
+        }
+    }
+
+    struct WeightsStatus: Decodable, Equatable {
+        let released: Bool?
+        let restores: Int?
+        let idleReleaseSeconds: Double?
+
+        enum CodingKeys: String, CodingKey {
+            case released, restores
+            case idleReleaseSeconds = "idle_release_seconds"
         }
     }
 
@@ -45,6 +87,8 @@ struct SplashStatus: Decodable, Equatable {
     let scheduler: Scheduler?
 
     let metrics: Metrics?
+    let cache: CacheMetrics?
+    let weights: WeightsStatus?
     /// Informational only: decoding must not fail if a future Splash changes or drops it.
     let schemaVersion: Int?
     let ready: Bool
@@ -57,9 +101,12 @@ struct SplashStatus: Decodable, Equatable {
 
     init(schemaVersion: Int? = nil, ready: Bool, maximumContextTokens: Int?, memoryPressure: String?,
          instance: Instance? = nil, http: HTTP? = nil, memoryActual: MemoryActual? = nil,
-         memoryGovernor: MemoryGovernor? = nil, metrics: Metrics? = nil, scheduler: Scheduler? = nil) {
+         memoryGovernor: MemoryGovernor? = nil, metrics: Metrics? = nil, scheduler: Scheduler? = nil,
+         cache: CacheMetrics? = nil, weights: WeightsStatus? = nil) {
         self.metrics = metrics
         self.scheduler = scheduler
+        self.cache = cache
+        self.weights = weights
         self.schemaVersion = schemaVersion
         self.ready = ready
         self.maximumContextTokens = maximumContextTokens
@@ -75,7 +122,7 @@ struct SplashStatus: Decodable, Equatable {
         case ready
         case maximumContextTokens = "maximum_context_tokens"
         case memoryPressure = "memory_pressure"
-        case instance, http, metrics, scheduler
+        case instance, http, metrics, scheduler, cache, weights
         case memoryActual = "memory_actual"
         case memoryGovernor = "memory_governor"
     }

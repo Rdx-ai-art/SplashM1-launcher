@@ -137,7 +137,19 @@ struct ContentView: View {
             Spacer()
             SidebarMetrics(load: systemLoad.load, decode: controller.status?.metrics?.decodeTokensPerSecond, prefill: controller.status?.metrics?.prefillTokensPerSecond, decodeActive: (controller.status?.scheduler?.decoding ?? 0) > 0, prefillActive: (controller.status?.scheduler?.prefilling ?? 0) > 0)
             VStack(alignment: .leading, spacing: 12) {
-                StatusBadge(controller: controller)
+                HStack(spacing: 8) {
+                    StatusBadge(controller: controller)
+                    if let weights = controller.status?.weights {
+                        HStack(spacing: 4) {
+                            Circle()
+                                .fill(weights.released == true ? Color.orange : Color.green)
+                                .frame(width: 7, height: 7)
+                            Text(weights.released == true ? "Idle" : "Active")
+                                .font(.caption2)
+                                .foregroundStyle(weights.released == true ? .orange : .secondary)
+                        }
+                    }
+                }
                 Text("Always within reach")
                     .font(.caption.weight(.semibold))
                 Text("Use the Splash Launcher menu bar icon to reopen this window or stop your server.")

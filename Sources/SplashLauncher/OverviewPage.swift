@@ -67,18 +67,6 @@ struct OverviewPage: View {
 
             }
             HStack {
-                Text("Live overview").font(.headline)
-                Spacer()
-                Text(liveStatus == nil ? "Available once the server is ready" : "Reported by Splash")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 14) {
-                metricCard("Effective context limit", value: liveStatus?.maximumContextTokens.map { $0.formatted() } ?? "—", detail: "tokens", symbol: "text.alignleft", help: "Maximum tokens Splash reports it can handle in one request after automatic sizing or your chosen cap.")
-                metricCard("Memory in use", value: liveStatus.map { formattedBytes($0.memoryActual?.currentBytes) } ?? "—", detail: "current Splash usage", symbol: "memorychip", help: "Current memory use reported by Splash. It can change while requests run.")
-                metricCard("Memory budget", value: liveStatus.map { formattedBytes($0.memoryGovernor?.limitBytes) } ?? "—", detail: "effective limit", symbol: "gauge.with.dots.needle.50percent", help: "Effective memory limit chosen by Splash or your cap. This is a ceiling, not memory reserved in advance.")
-                metricCard("HTTP request limit", value: liveStatus.map { formattedBytes($0.http?.maxRequestBytes) } ?? "—", detail: "incoming data, not tokens", symbol: "arrow.up.doc", help: "Largest incoming HTTP request body, including messages, conversation history, JSON, and encoded images. This is a byte limit, not a prompt token limit. There is no fixed conversion from MB to tokens; the model tokenizer and image processing determine the token count.")
-            }
-            HStack {
                 Text("Token activity").font(.headline)
                 Spacer()
                 Text("Across all requests · this server session")
@@ -90,6 +78,55 @@ struct OverviewPage: View {
                 metricCard("Prompt processing speed", value: tokenRate(liveStatus?.metrics?.prefillTokensPerSecond, tokens: liveStatus?.metrics?.prefillInputTokens), detail: "tokens/sec · server-reported rate", symbol: "arrow.down.doc", help: "The prefill rate Splash reports: how quickly the engine processes input tokens. This is a server-wide measurement, not a live speedometer for one chat. A dash means no measured token activity is available yet.")
                 metricCard("Generation speed", value: tokenRate(liveStatus?.metrics?.decodeTokensPerSecond, tokens: liveStatus?.metrics?.decodeOutputTokens), detail: "tokens/sec · server-reported rate", symbol: "speedometer", help: "The decode rate Splash reports: how quickly the engine generates output tokens. This is a server-wide measurement and can remain visible while idle; it is not the current chat's instantaneous speed. A dash means no measured token activity is available yet.")
             }
+            // Performance & Efficiency
+            HStack {
+                Text("Performance").font(.headline)
+                Spacer()
+                Text("KV cache · speculation · latency").font(.caption).foregroundStyle(.secondary)
+            }
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 14) {
+                metricCard(
+                    "KV Cache hit rate",
+                    value: liveStatus?.cache?.hitRate.map { String(format: "%.1f%%", $0 * 100) } ?? "—",
+                    detail: liveStatus?.cache?.reusedTokens.map { "\($0.formatted()) tokens saved" } ?? "no cache data",
+                    symbol: "arrow.triangle.2.circlepath",
+                    help: "Percentage of prompt lookups served from the KV prefix cache. Higher means less repeated prefill work."
+                )
+                metricCard(
+                    "DFlash 2 acceptance",
+                    value: liveStatus?.metrics?.draftAcceptanceRate.map { String(format: "%.1f%%", $0 * 100) } ?? "—",
+                    detail: liveStatus?.metrics?.draftedTokens.map { "\($0.formatted()) drafted" } ?? "no speculation",
+                    symbol: "sparkles",
+                    help: "Percentage of speculative draft tokens accepted by the target model."
+                )
+                metricCard(
+                    "TTFT (p50)",
+                    value: liveStatus?.metrics?.ttftMs?.p50.map { String(format: "%.2f s", $0 / 1000.0) } ?? "—",
+                    detail: "time to first token",
+                    symbol: "timer",
+                    help: "Median time from request to first generated token."
+                )
+                metricCard(
+                    "ITL (p50)",
+                    value: liveStatus?.metrics?.itlMs?.p50.map { String(format: "%.1f ms", $0) } ?? "—",
+                    detail: "inter-token latency",
+                    symbol: "waveform.path.ecg",
+                    help: "Median time between consecutive output tokens."
+                )
+            }
+            latestRequestSection
+            HStack {
+                Text("Session Memory & Limits").font(.headline)
+                Spacer()
+                Text(liveStatus == nil ? "Available once the server is ready" : "Reported by Splash")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 14) {
+                metricCard("Effective context limit", value: liveStatus?.maximumContextTokens.map { $0.formatted() } ?? "—", detail: "tokens", symbol: "text.alignleft", help: "Maximum tokens Splash reports it can handle in one request after automatic sizing or your chosen cap.")
+                metricCard("Memory in use", value: liveStatus.map { formattedBytes($0.memoryActual?.currentBytes) } ?? "—", detail: "current Splash usage", symbol: "memorychip", help: "Current memory use reported by Splash. It can change while requests run.")
+                metricCard("Memory budget", value: liveStatus.map { formattedBytes($0.memoryGovernor?.limitBytes) } ?? "—", detail: "effective limit", symbol: "gauge.with.dots.needle.50percent", help: "Effective memory limit chosen by Splash or your cap. This is a ceiling, not memory reserved in advance.")
+                metricCard("HTTP request limit", value: liveStatus.map { formattedBytes($0.http?.maxRequestBytes) } ?? "—", detail: "incoming data, not tokens", symbol: "arrow.up.doc", help: "Largest incoming HTTP request body, including messages, conversation history, JSON, and encoded images. This is a byte limit, not a prompt token limit. There is no fixed conversion from MB to tokens; the model tokenizer and image processing determine the token count.")
+            }
             HStack(spacing: 8) {
                 Image(systemName: "waveform.path.ecg").foregroundStyle(SplashTheme.accent)
                 Text("Memory pressure")
@@ -98,7 +135,6 @@ struct OverviewPage: View {
                 Text(liveStatus?.memoryPressure?.capitalized ?? "—").foregroundStyle(.secondary)
             }
             .font(.callout).padding(18).background(SplashTheme.panel, in: RoundedRectangle(cornerRadius: 12))
-            latestRequestSection
         }
     }
 
