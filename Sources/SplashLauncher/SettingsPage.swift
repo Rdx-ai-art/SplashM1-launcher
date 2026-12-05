@@ -25,6 +25,7 @@ struct SettingsPage: View {
     @State private var draftDownloadProgress: Double = 0
     @State private var confirmingDelete: SplashModelStorage.Model?
     @State private var showingDeleteConfirm = false
+    @State private var showingCacheDeleteConfirm = false
 
     private var localModelReady: Bool {
         !localModelDir.isEmpty && FileManager.default.fileExists(atPath: localModelDir)
@@ -150,6 +151,138 @@ struct SettingsPage: View {
                     .frame(width: 230)
                     .disabled(controller.state.isRunning)
                 }
+            }
+
+            Panel("Server settings", symbol: "slider.horizontal.3") {
+                field("Model aliases", text: aliases,
+                             prompt: "Comma-separated names", defaultValue: "None",
+                             helpText: "Extra names that API clients can use for the loaded model. Separate names with commas. This does not load additional models.")
+                HStack {
+                    SettingLabel("Reasoning effort", helpText: "The default thinking level when a request does not specify one. Model default leaves the choice to the model. Higher levels may take longer and use more tokens.")
+                    Picker("", selection: $controller.configuration.defaultReasoningEffort) {
+                        Text("Model default").tag("")
+                        ForEach(controller.configuration.reasoningEfforts, id: \.self) { Text(controller.configuration.reasoningLabel($0)).tag($0) }
+                    }
+                    .labelsHidden()
+                    .frame(width: 230)
+                    .accessibilityLabel("Reasoning effort")
+                    .disabled(controller.state.isRunning)
+                }
+                if let guide = controller.configuration.reasoningGuide {
+                    Text(guide + " Chat apps can override this default with their own reasoning setting.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                HStack {
+                    SettingLabel("KV cache format", helpText: "Precision of the context cache. int8 uses less memory; bf16 uses more memory for higher precision.")
+                    Picker("", selection: $controller.configuration.kvFormat) {
+                        Text("int8 (default)").tag("int8")
+                        Text("bf16").tag("bf16")
+                    }
+                    .labelsHidden()
+                    .frame(width: 230)
+                    .accessibilityLabel("KV cache format")
+                    .disabled(controller.state.isRunning)
+                }
+                field("Maximum memory", text: $controller.configuration.maxMemory,
+                             prompt: "e.g. 28GB", defaultValue: "Automatic when blank",
+                             helpText: "Caps the memory Splash may use for Metal. Leave blank to let Splash choose. Splash treats GB as 1,024 cubed bytes.")
+                field("Maximum context (tokens)", text: $controller.configuration.maxContext,
+                             prompt: "e.g. 128K", defaultValue: "Automatic when blank",
+                             helpText: "Limits the number of tokens in one request's context. 128K means 131,072 tokens. Blank lets Splash choose within the memory budget.")
+                field("Idle release", text: $controller.configuration.idleRelease,
+                             prompt: "e.g. 2m", defaultValue: "Automatic when blank",
+                             helpText: "How long Splash stays loaded after the last request before releasing the model. e.g. 2m, 30s, 1h.")
+                field("Max cache disk", text: $controller.configuration.maxCacheDisk,
+                             prompt: "e.g. 16G", defaultValue: "Auto (up to 32 GiB); 0 turns it off",
+                             helpText: "Maximum disk space for Splash's SSD/KV cache. e.g. 16G, 32G. Set 0 to disable disk caching.")
+                HStack {
+                    SettingLabel("Persistent cache", defaultValue: "Off",
+                                 helpText: "Keep the KV cache on disk across Splash restarts instead of clearing it on exit.")
+                    Toggle("", isOn: $controller.configuration.persistentCache)
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                        .accessibilityLabel("Persistent cache")
+                        .disabled(controller.state.isRunning)
+                }
+                field("Thinking token budget", text: $controller.configuration.thinkingTokenBudget,
+                             prompt: "e.g. 4096", defaultValue: "Model default when blank",
+                             helpText: "Maximum tokens the model may spend on thinking/reasoning per request.")
+                field("Request timeout", text: $controller.configuration.requestTimeout,
+                             prompt: "e.g. 120s", defaultValue: "Automatic when blank",
+                             helpText: "Maximum time to wait for a request to complete before timing out. e.g. 120s, 5m.")
+                HStack {
+                    SettingLabel("Disable web UI", defaultValue: "Web UI enabled",
+                                 helpText: "Hides Splash's built-in browser chat page. The API remains available.")
+                    Toggle("", isOn: $controller.configuration.noWebUI)
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                        .accessibilityLabel("Disable web UI")
+                        .disabled(controller.state.isRunning)
+                }
+            }
+
+            Panel("Additional/Custom Flags", symbol: "wrench.and.screwdriver") {
+                if controller.state.isRunning {
+                    Notice("Stop Splash to edit custom flags. Changes apply on the next start.", symbol: "lock")
+                }
+                SettingLabel("Additional arguments",
+                             helpText: "Extra arguments passed directly to Splash on startup. Enter each flag and its value on its own line (e.g. \"--idle-release off\"). Tap a flag below to add it here. Only flags that the launcher does not already manage are listed below; use those instead when possible.")
+                TextEditor(text: $customFlagsText)
+                    .font(.system(size: 12, design: .monospaced))
+                    .frame(minHeight: 50, maxHeight: 120)
+                    .textFieldStyle(.roundedBorder)
+                    .disabled(isLocked)
+                    .accessibilityLabel("Additional server flags")
+                    .onChange(of: customFlagsText) {
+                        controller.configuration.customFlags = customFlagsText.split(separator: "\n", omittingEmptySubsequences: false).map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+                    }
+                    .onAppear {
+                        customFlagsText = controller.configuration.customFlags.joined(separator: "\n")
+                    }
+                    .submitLabel(.done)
+                Button("Show all available flags") { customFlagsHelp.toggle() }
+                    .buttonStyle(.link)
+                    .help("View the complete list of Splash serve options.")
+                .popover(isPresented: $customFlagsHelp, arrowEdge: .trailing) {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Tap a flag to add it to your custom arguments:")
+                                .font(.caption).foregroundStyle(.secondary)
+                            ForEach(unmanagedFlags, id: \.option) { f in
+                                Button {
+                                    let insertion = "\n\(f.option)"
+                                    // Insert at cursor or end
+                                    var text = customFlagsText
+                                    if text.hasSuffix("\n") || text.isEmpty {
+                                        text = text + insertion
+                                    } else {
+                                        text = text + "\n" + insertion
+                                    }
+                                    customFlagsText = text
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Text(f.option).font(.callout.monospaced())
+                                        Text(f.value).font(.caption).foregroundStyle(.secondary)
+                                        Spacer()
+                                    }
+                                    .padding(6)
+                                    .background(SplashTheme.inset, in: RoundedRectangle(cornerRadius: 6))
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .buttonBorderShape(.roundedRectangle)
+                            }
+                        }
+                        .padding(12)
+                        .frame(width: 480, alignment: .leading)
+                    }
+                }
+            }
+
+            Panel("Model cache", symbol: "internaldrive") {
+                cachePanel
             }
 
             Panel("Local Model Preparation", symbol: "folder.badge.plus") {
@@ -306,138 +439,6 @@ struct SettingsPage: View {
                 }
             }
 
-            Panel("Model cache", symbol: "internaldrive") {
-                cachePanel
-            }
-
-            Panel("Server settings", symbol: "slider.horizontal.3") {
-                field("Model aliases", text: aliases,
-                             prompt: "Comma-separated names", defaultValue: "None",
-                             helpText: "Extra names that API clients can use for the loaded model. Separate names with commas. This does not load additional models.")
-                HStack {
-                    SettingLabel("Reasoning effort", helpText: "The default thinking level when a request does not specify one. Model default leaves the choice to the model. Higher levels may take longer and use more tokens.")
-                    Picker("", selection: $controller.configuration.defaultReasoningEffort) {
-                        Text("Model default").tag("")
-                        ForEach(controller.configuration.reasoningEfforts, id: \.self) { Text(controller.configuration.reasoningLabel($0)).tag($0) }
-                    }
-                    .labelsHidden()
-                    .frame(width: 230)
-                    .accessibilityLabel("Reasoning effort")
-                    .disabled(controller.state.isRunning)
-                }
-                if let guide = controller.configuration.reasoningGuide {
-                    Text(guide + " Chat apps can override this default with their own reasoning setting.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                HStack {
-                    SettingLabel("KV cache format", helpText: "Precision of the context cache. int8 uses less memory; bf16 uses more memory for higher precision.")
-                    Picker("", selection: $controller.configuration.kvFormat) {
-                        Text("int8 (default)").tag("int8")
-                        Text("bf16").tag("bf16")
-                    }
-                    .labelsHidden()
-                    .frame(width: 230)
-                    .accessibilityLabel("KV cache format")
-                    .disabled(controller.state.isRunning)
-                }
-                field("Maximum memory", text: $controller.configuration.maxMemory,
-                             prompt: "e.g. 28GB", defaultValue: "Automatic when blank",
-                             helpText: "Caps the memory Splash may use for Metal. Leave blank to let Splash choose. Splash treats GB as 1,024 cubed bytes.")
-                field("Maximum context (tokens)", text: $controller.configuration.maxContext,
-                             prompt: "e.g. 128K", defaultValue: "Automatic when blank",
-                             helpText: "Limits the number of tokens in one request's context. 128K means 131,072 tokens. Blank lets Splash choose within the memory budget.")
-                field("Idle release", text: $controller.configuration.idleRelease,
-                             prompt: "e.g. 2m", defaultValue: "Automatic when blank",
-                             helpText: "How long Splash stays loaded after the last request before releasing the model. e.g. 2m, 30s, 1h.")
-                field("Max cache disk", text: $controller.configuration.maxCacheDisk,
-                             prompt: "e.g. 16G", defaultValue: "Auto (up to 32 GiB); 0 turns it off",
-                             helpText: "Maximum disk space for Splash's SSD/KV cache. e.g. 16G, 32G. Set 0 to disable disk caching.")
-                HStack {
-                    SettingLabel("Persistent cache", defaultValue: "Off",
-                                 helpText: "Keep the KV cache on disk across Splash restarts instead of clearing it on exit.")
-                    Toggle("", isOn: $controller.configuration.persistentCache)
-                        .toggleStyle(.switch)
-                        .labelsHidden()
-                        .accessibilityLabel("Persistent cache")
-                        .disabled(controller.state.isRunning)
-                }
-                field("Thinking token budget", text: $controller.configuration.thinkingTokenBudget,
-                             prompt: "e.g. 4096", defaultValue: "Model default when blank",
-                             helpText: "Maximum tokens the model may spend on thinking/reasoning per request.")
-                field("Request timeout", text: $controller.configuration.requestTimeout,
-                             prompt: "e.g. 120s", defaultValue: "Automatic when blank",
-                             helpText: "Maximum time to wait for a request to complete before timing out. e.g. 120s, 5m.")
-                HStack {
-                    SettingLabel("Disable web UI", defaultValue: "Web UI enabled",
-                                 helpText: "Hides Splash's built-in browser chat page. The API remains available.")
-                    Toggle("", isOn: $controller.configuration.noWebUI)
-                        .toggleStyle(.switch)
-                        .labelsHidden()
-                        .accessibilityLabel("Disable web UI")
-                        .disabled(controller.state.isRunning)
-                }
-            }
-
-            Panel("Additional/Custom Flags", symbol: "wrench.and.screwdriver") {
-                if controller.state.isRunning {
-                    Notice("Stop Splash to edit custom flags. Changes apply on the next start.", symbol: "lock")
-                }
-                SettingLabel("Additional arguments",
-                             helpText: "Extra arguments passed directly to Splash on startup. Enter each flag and its value on its own line (e.g. \"--idle-release off\"). Tap a flag below to add it here. Only flags that the launcher does not already manage are listed below; use those instead when possible.")
-                TextEditor(text: $customFlagsText)
-                    .font(.system(size: 12, design: .monospaced))
-                    .frame(minHeight: 50, maxHeight: 120)
-                    .textFieldStyle(.roundedBorder)
-                    .disabled(isLocked)
-                    .accessibilityLabel("Additional server flags")
-                    .onChange(of: customFlagsText) {
-                        controller.configuration.customFlags = customFlagsText.split(separator: "\n", omittingEmptySubsequences: false).map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
-                    }
-                    .onAppear {
-                        customFlagsText = controller.configuration.customFlags.joined(separator: "\n")
-                    }
-                    .submitLabel(.done)
-                Button("Show all available flags") { customFlagsHelp.toggle() }
-                    .buttonStyle(.link)
-                    .help("View the complete list of Splash serve options.")
-                .popover(isPresented: $customFlagsHelp, arrowEdge: .trailing) {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Tap a flag to add it to your custom arguments:")
-                                .font(.caption).foregroundStyle(.secondary)
-                            ForEach(unmanagedFlags, id: \.option) { f in
-                                Button {
-                                    let insertion = "\n\(f.option)"
-                                    // Insert at cursor or end
-                                    var text = customFlagsText
-                                    if text.hasSuffix("\n") || text.isEmpty {
-                                        text = text + insertion
-                                    } else {
-                                        text = text + "\n" + insertion
-                                    }
-                                    customFlagsText = text
-                                } label: {
-                                    HStack(spacing: 6) {
-                                        Text(f.option).font(.callout.monospaced())
-                                        Text(f.value).font(.caption).foregroundStyle(.secondary)
-                                        Spacer()
-                                    }
-                                    .padding(6)
-                                    .background(SplashTheme.inset, in: RoundedRectangle(cornerRadius: 6))
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .buttonBorderShape(.roundedRectangle)
-                            }
-                        }
-                        .padding(12)
-                        .frame(width: 480, alignment: .leading)
-                    }
-                }
-            }
-
             Panel("API access", symbol: "lock.shield") {
                 Text(controller.hasAPIKey ? "Saved in Keychain" : "No API key saved")
                     .foregroundStyle(.secondary)
@@ -480,7 +481,12 @@ struct SettingsPage: View {
     @ViewBuilder
     private var cachePanel: some View {
         Group {
-            SettingLabel("Models and Cache (SSD, persistent) size", helpText: "Installed models, their on-disk footprint, and SSD KV cache usage.")
+            HStack {
+                SettingLabel("Models and Cache (SSD, persistent) size", helpText: "Installed models, their on-disk footprint, and SSD KV cache usage.")
+                Spacer()
+                Button("Refresh") { refreshModels() }
+                    .font(.caption)
+            }
             
             if modelStorage?.models.isEmpty == true {
                 Text("No models found.").foregroundStyle(.secondary)
@@ -546,10 +552,31 @@ struct SettingsPage: View {
                     Spacer()
                     Text(ByteCountFormatter.string(fromByteCount: modelStorage!.persistentCacheBytes, countStyle: .file))
                         .foregroundStyle(.secondary)
+                    Button("Delete", role: .destructive) {
+                        showingCacheDeleteConfirm = true
+                    }
+                    .font(.caption)
                 }
                 .padding(.vertical, 2)
                 .padding(.top, 4)
             }
+        }
+        .confirmationDialog(
+            "Delete persistent KV cache?",
+            isPresented: $showingCacheDeleteConfirm,
+            titleVisibility: .visible
+        ) {
+            Button("Delete Cache", role: .destructive) {
+                guard let path = modelStorage?.persistentCachePath else { return }
+                Task {
+                    try? FileManager.default.removeItem(atPath: path)
+                    let storage = await Task.detached(priority: .utility) { SplashModelStorage.scan() }.value
+                    await MainActor.run { modelStorage = storage }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This removes all cached KV prefix data. Splash will rebuild it on next use.")
         }
         .confirmationDialog(
             confirmingDelete.map { "Delete \($0.id)?" } ?? "Delete model?",
@@ -629,25 +656,34 @@ struct SettingsPage: View {
                        let dict = json as? [String: Any],
                        let family = dict["family"] as? String,
                        "local/\(family)" == entry.id {
-                        // Remove the selection symlink
                         try? fm.removeItem(at: selection)
-                        // Remove the resolved directory
                         try? fm.removeItem(at: resolved)
-                        // Remove the source files
                         if let sourcePath = SplashModelDiscovery.resolvedDirectories[entry.id] {
                             try? fm.removeItem(atPath: sourcePath)
                         }
                         break
                     }
                 }
-            } else {
-                // Owner/repo model: remove from models directory
+            }
+            
+            // Also remove from any location the model reports
+            for location in entry.locations {
+                if location.path.hasPrefix("/") {
+                    try? fm.removeItem(atPath: location.path)
+                }
+            }
+            
+            // Remove from models directory (for owner/repo models)
+            if !entry.id.hasPrefix("local/") {
                 let modelPath = modelsRoot.appendingPathComponent(entry.id)
                 try? fm.removeItem(at: modelPath)
             }
             
-            // Refresh the model list
-            refreshModels()
+            // Force re-scan
+            let storage = await Task.detached(priority: .utility) { SplashModelStorage.scan() }.value
+            await MainActor.run {
+                modelStorage = storage
+            }
         }
     }
 
@@ -672,18 +708,6 @@ struct SettingsPage: View {
                     .padding(.vertical, 9)
                     Divider()
                 }
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Prepared weights cache").font(.callout)
-                        Text(preparedCacheDetail(storage)).font(.caption).foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Spacer(minLength: 8)
-                    Text(formattedFileSize(storage.preparedCacheBytes)).font(.callout.weight(.medium)).monospacedDigit()
-                    Button("Show files") { revealInFinder(SplashModelStorage.preparedCacheDirectory) }
-                        .disabled(storage.preparedCacheBytes == 0)
-                }
-                .padding(.vertical, 9)
             }
             .padding(.horizontal, 14)
             .background(SplashTheme.inset, in: RoundedRectangle(cornerRadius: 10))
@@ -772,19 +796,24 @@ struct SettingsPage: View {
         guard !draftDownloadId.isEmpty else { return }
         draftDownloading = true
         draftDownloadOutput = ""
+        draftDownloadProgress = 0
+
+        let parts = draftDownloadId.components(separatedBy: "/")
+        guard parts.count == 2 else {
+            draftDownloading = false
+            draftDownloadOutput = "Invalid repo ID. Use format: author/model-name"
+            return
+        }
+        let repoName = parts[1]
+        let cloneDir = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/Splash/models/\(repoName)")
+
+        // Remove existing clone if present
+        try? FileManager.default.removeItem(at: cloneDir)
 
         let process = Process()
-        let hfPath = [
-            "/opt/homebrew/bin/hf",
-            "/usr/local/bin/hf",
-            NSHomeDirectory() + "/.local/bin/hf",
-            "/Library/Frameworks/Python.framework/Versions/3.11/bin/hf",
-            "/Library/Frameworks/Python.framework/Versions/3.12/bin/hf",
-            "/Library/Frameworks/Python.framework/Versions/3.13/bin/hf",
-        ].first(where: { FileManager.default.fileExists(atPath: $0) }) ?? "hf"
-        process.executableURL = URL(fileURLWithPath: hfPath)
-        // No --local-dir: uses default HF cache (~/.cache/huggingface/hub/)
-        process.arguments = ["download", draftDownloadId]
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+        process.arguments = ["clone", "https://huggingface.co/\(draftDownloadId)", cloneDir.path]
 
         let pipe = Pipe()
         process.standardOutput = pipe
@@ -798,11 +827,26 @@ struct SettingsPage: View {
             let text = String(decoding: output, as: UTF8.self)
             Task { @MainActor in
                 self.draftDownloadOutput = text
-                // Parse percentage from hf/tqdm progress output
-                if let match = text.range(of: #"\d{1,3}%"#) {
-                    let percentStr = text[match].dropLast()
-                    if let percent = Double(percentStr), percent > 0 {
-                        self.draftDownloadProgress = min(percent / 100.0, 1.0)
+                // Parse git progress: "Receiving objects:  75% (1234/1645)"
+                let patterns = ["Receiving objects:", "Resolving deltas:", "Checking out files:"]
+                for pattern in patterns {
+                    if let range = text.range(of: pattern) {
+                        let afterPattern = text[range.upperBound...]
+                        if let pctRange = afterPattern.range(of: #"^\s*\d+"#, options: .regularExpression) {
+                            let numStr = String(text[pctRange]).trimmingCharacters(in: .whitespaces)
+                            if let percent = Double(numStr), percent > 0 {
+                                let base: Double
+                                if text.contains("Receiving objects") { base = 0 }
+                                else if text.contains("Resolving deltas") { base = 60 }
+                                else { base = 80 }
+                                let span: Double
+                                if text.contains("Receiving objects") { span = 0.60 }
+                                else if text.contains("Resolving deltas") { span = 0.20 }
+                                else { span = 0.20 }
+                                self.draftDownloadProgress = min((base + percent / 100.0 * span), 1.0)
+                            }
+                        }
+                        break
                     }
                 }
             }
@@ -812,18 +856,8 @@ struct SettingsPage: View {
             DispatchQueue.main.async {
                 self.draftDownloading = false
                 self.showingDraftDownload = false
-                // Resolve the HF cache snapshot path:
-                // ~/.cache/huggingface/hub/models--author--name/snapshots/<ref>/
-                let parts = self.draftDownloadId.components(separatedBy: "/")
-                guard parts.count == 2 else { return }
-                let cacheDir = FileManager.default.homeDirectoryForCurrentUser
-                    .appendingPathComponent(".cache/huggingface/hub/models--\(parts[0])--\(parts[1])")
-                let refsMain = cacheDir.appendingPathComponent("refs/main")
-                if let commitHash = try? FileManager.default.destinationOfSymbolicLink(atPath: refsMain.path) {
-                    let snapshotPath = cacheDir.appendingPathComponent("snapshots/\(commitHash)")
-                    if FileManager.default.fileExists(atPath: snapshotPath.path) {
-                        self.localDraftModel = snapshotPath.path
-                    }
+                if FileManager.default.fileExists(atPath: cloneDir.path) {
+                    self.localDraftModel = cloneDir.path
                 }
             }
         }
@@ -832,7 +866,7 @@ struct SettingsPage: View {
             try process.run()
         } catch {
             draftDownloading = false
-            draftDownloadOutput = "Failed to start 'hf': \(error.localizedDescription)\nIs the HuggingFace CLI installed? (brew install hf)"
+            draftDownloadOutput = "Failed to start git clone: \(error.localizedDescription)"
         }
     }
 

@@ -107,8 +107,8 @@ struct SplashConfiguration: Codable, Equatable {
             } else {
                 number = Int(value)
             }
-            if value != "AUTO" && (number == nil || !(1...262_144).contains(number!)) {
-                return "Maximum context must be 1–262144 or a value such as 128K."
+            if value != "AUTO" && (number == nil || !(1...1_048_576).contains(number!)) {
+                return "Maximum context must be 1–1048576 or a value such as 128K."
             }
         }
         for (name, value) in [("Maximum memory", maxMemory), ("Maximum request size", maxRequestSize)] where !value.isEmpty {

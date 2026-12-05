@@ -121,15 +121,18 @@ struct SplashModelStorage: Equatable {
         return dir
     }
 
-    /// Scan the user's temp directory for Splash SSD KV cache files.
-    /// Splash creates temp files in NSTemporaryDirectory() while running.
+    /// Scan ~/Library/Caches/Splash/ for SSD KV cache files (excluding prefix-cache and weights subdirs).
+    /// Splash creates KV block cache files here while running with --max-cache-disk.
     private static var ssdCacheSize: Int64 {
-        let tempDir = URL(fileURLWithPath: NSTemporaryDirectory())
+        let cacheRoot = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Caches/Splash", isDirectory: true)
+        guard FileManager.default.fileExists(atPath: cacheRoot.path) else { return 0 }
         var total: Int64 = 0
-        guard let enumerator = FileManager.default.enumerator(at: tempDir, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey]) else { return 0 }
+        guard let enumerator = FileManager.default.enumerator(at: cacheRoot, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey]) else { return 0 }
         for case let file as URL in enumerator {
-            let name = file.lastPathComponent.lowercased()
-            guard name.contains("splash") || name.contains("kv") || name.contains("ssd") else { continue }
+            // Skip persistent cache and weights subdirectories
+            let relative = file.path.replacingOccurrences(of: cacheRoot.path + "/", with: "")
+            if relative.hasPrefix("prefix-cache/") || relative.hasPrefix("weights/") { continue }
             guard let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
                   values.isRegularFile == true else { continue }
             total += Int64(values.fileSize ?? 0)
@@ -138,15 +141,10 @@ struct SplashModelStorage: Equatable {
     }
 
     private static var ssdCacheDir: URL? {
-        let tempDir = URL(fileURLWithPath: NSTemporaryDirectory())
-        guard let enumerator = FileManager.default.enumerator(at: tempDir, includingPropertiesForKeys: nil) else { return nil }
-        for case let file as URL in enumerator {
-            let name = file.lastPathComponent.lowercased()
-            if name.contains("splash") || name.contains("kv") || name.contains("ssd") {
-                return tempDir
-            }
-        }
-        return nil
+        let cacheRoot = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Caches/Splash", isDirectory: true)
+        guard FileManager.default.fileExists(atPath: cacheRoot.path) else { return nil }
+        return cacheRoot
     }
 
     struct PreparedEntry: Equatable {
