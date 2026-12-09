@@ -3,6 +3,51 @@ import XCTest
 @testable import SplashLauncher
 
 final class SplashModelDiscoveryTests: XCTestCase {
+    func testParsesReasoningMetadataFromSelectionsAndResolved() throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? files.removeItem(at: root) }
+        let models = root.appendingPathComponent("models")
+        let selected = root.appendingPathComponent("selected-cache")
+        try files.createDirectory(at: selected, withIntermediateDirectories: true)
+        let json = """
+        {"model": "/tmp/source/Qwen4-35B-A3B-GGUF/UD-Q4_K_XL", "family": "Qwen4-35B-A3B", \
+        "reasoning": {"default": "high", "efforts": ["low", "high", "xhigh"], "thinks": true}}
+        """
+        try Data(json.utf8).write(to: selected.appendingPathComponent("model.json"))
+        try files.createDirectory(at: models.appendingPathComponent(".selections"), withIntermediateDirectories: true)
+        try files.createSymbolicLink(at: models.appendingPathComponent(".selections/hash"), withDestinationURL: selected)
+        // An unselected assembly under .resolved with the same family but unknown effort names.
+        let unselected = models.appendingPathComponent(".resolved/other")
+        try files.createDirectory(at: unselected, withIntermediateDirectories: true)
+        let otherJSON = """
+        {"model": "/tmp/source/Other", "family": "Other-7B", \
+        "reasoning": {"default": "bogus", "efforts": ["low", "nonsense"], "thinks": false}}
+        """
+        try Data(otherJSON.utf8).write(to: unselected.appendingPathComponent("model.json"))
+
+        XCTAssertEqual(SplashModelDiscovery.installedModels(in: models), ["local/Other-7B", "local/Qwen4-35B-A3B"])
+        XCTAssertEqual(SplashModelDiscovery.reasoningMetadata["local/Qwen4-35B-A3B"],
+                       SplashModelDiscovery.Reasoning(thinks: true, efforts: ["low", "high", "xhigh"], defaultEffort: "high"))
+        XCTAssertEqual(SplashModelDiscovery.reasoningMetadata["local/Other-7B"],
+                       SplashModelDiscovery.Reasoning(thinks: false, efforts: ["low"], defaultEffort: ""))
+        XCTAssertNil(SplashModelDiscovery.reasoningMetadata["missing/model"])
+    }
+
+    func testReasoningMetadataAbsentWithoutReasoningField() throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? files.removeItem(at: root) }
+        let models = root.appendingPathComponent("models")
+        let cached = root.appendingPathComponent("cached")
+        try files.createDirectory(at: cached, withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: cached.appendingPathComponent("model.json"))
+        try files.createDirectory(at: models.appendingPathComponent(".selections"), withIntermediateDirectories: true)
+        try files.createSymbolicLink(at: models.appendingPathComponent(".selections/hash"), withDestinationURL: cached)
+        XCTAssertEqual(SplashModelDiscovery.installedModels(in: models), [])
+        XCTAssertTrue(SplashModelDiscovery.reasoningMetadata.isEmpty)
+    }
+
     func testFindsNewAssembliesAndVariantsAlongsideLegacyPackages() throws {
         let files = FileManager.default
         let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
