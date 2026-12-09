@@ -29,7 +29,6 @@ struct SplashLauncherApp: App {
     @NSApplicationDelegateAdaptor(SplashAppDelegate.self) private var appDelegate
     @AppStorage("SplashLauncher.appearance") private var appearance = "system"
     @StateObject private var controller: SplashProcessController
-    @StateObject private var appUpdateChecker = SplashAppUpdateChecker()
 
     /// The appearance chosen on the App page; nil follows macOS.
     private var colorScheme: ColorScheme? {
@@ -41,6 +40,9 @@ struct SplashLauncherApp: App {
     }
 
     init() {
+        // Discover installed models (and their declared reasoning levels) before the
+        // controller normalizes the saved configuration against them.
+        _ = SplashModelDiscovery.installedModels()
         let settings = SplashSettingsStore()
         let savedPath = settings.loadExecutablePath()
         let discovery = SplashExecutableDiscovery.filesystem
@@ -56,12 +58,12 @@ struct SplashLauncherApp: App {
 
     var body: some Scene {
         WindowGroup(id: "main") {
-            ContentView(controller: controller, appUpdateChecker: appUpdateChecker)
+            ContentView(controller: controller)
                 .preferredColorScheme(colorScheme)
         }
         .defaultSize(width: 1040, height: 790)
         MenuBarExtra {
-            SplashMenuView(controller: controller, appUpdateChecker: appUpdateChecker)
+            SplashMenuView(controller: controller)
                 .preferredColorScheme(colorScheme)
         } label: {
             Image(nsImage: SplashMark.menuBarImage())
@@ -73,7 +75,6 @@ struct SplashLauncherApp: App {
 
 private struct SplashMenuView: View {
     @ObservedObject var controller: SplashProcessController
-    @ObservedObject var appUpdateChecker: SplashAppUpdateChecker
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -85,42 +86,6 @@ private struct SplashMenuView: View {
             }
             .font(.system(size: 21, weight: .semibold))
             .foregroundStyle(SplashTheme.accent)
-            Text("Version \(appUpdateChecker.currentVersion)")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-            // App update check (below the app identity block).
-            HStack {
-                Button("Check for app updates") { appUpdateChecker.check() }
-                    .disabled(isAppUpdateBusy)
-                Spacer()
-                switch appUpdateChecker.state {
-                case .checking:
-                    ProgressView().controlSize(.small)
-                case .updateAvailable(let release, _):
-                    Text("v\(release.version) available")
-                        .font(.caption).foregroundStyle(.yellow)
-                case .upToDate:
-                    Text("Up to date").font(.caption).foregroundStyle(.green)
-                case .downloading(let progress):
-                    Text(progress).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                case .installedSuccessfully:
-                    Text("Installed — relaunch").font(.caption).foregroundStyle(.green)
-                case .failed:
-                    Text("Check failed").font(.caption).foregroundStyle(.red)
-                case .idle:
-                    EmptyView()
-                }
-            }
-            if case .updateAvailable = appUpdateChecker.state {
-                Button("Open App settings to install…") {
-                    openWindow(id: "main")
-                    NSApp.activate(ignoringOtherApps: true)
-                    appUpdateChecker.shouldOpenSheet = true
-                }
-                .font(.caption)
-            }
-
             Text("Process: \(controller.isStopping ? "Stopping" : controller.state.label)")
             Text("Readiness: \(controller.isStopping ? "Shutting down" : controller.readiness.label)")
             if let pid = controller.state.processID { Text("PID: \(String(pid))") }
@@ -147,11 +112,5 @@ private struct SplashMenuView: View {
         .frame(width: 340)
         .background(SplashTheme.canvas)
         .tint(SplashTheme.accent)
-    }
-
-    private var isAppUpdateBusy: Bool {
-        if case .checking = appUpdateChecker.state { return true }
-        if case .downloading = appUpdateChecker.state { return true }
-        return false
     }
 }
