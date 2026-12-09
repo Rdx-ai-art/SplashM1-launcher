@@ -1,6 +1,13 @@
 import Foundation
 
 struct SplashModelDiscovery {
+    /// Reasoning capabilities declared by a model's model.json (Splash 1.5+ assemblies).
+    struct Reasoning: Equatable {
+        let thinks: Bool
+        let efforts: [String]
+        let defaultEffort: String
+    }
+
     static var directory: URL {
         FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/Splash/models", isDirectory: true)
@@ -14,11 +21,16 @@ struct SplashModelDiscovery {
     /// Used by SplashServeArguments to pass --draft-model.
     static var resolvedDraftDirectories: [String: String] = [:]
 
+    /// Maps model IDs to the reasoning efforts their model.json declares. Models without
+    /// a "reasoning" field fall back to SplashConfiguration's built-in guesses.
+    static var reasoningMetadata: [String: Reasoning] = [:]
+
     /// Splash registers packages and 1.1 assemblies as owner/repository[:variant] links.
     static func installedModels(in root: URL = directory) -> [String] {
         var models: Set<String> = []
         resolvedDirectories = [:]
         resolvedDraftDirectories = [:]
+        reasoningMetadata = [:]
 
         let files = FileManager.default
         // Include hidden dirs (.selections, .resolved)
@@ -44,6 +56,7 @@ struct SplashModelDiscovery {
                     let localID = "local/\(family.isEmpty ? "model" : family)"
                     models.insert(localID)
                     resolvedDirectories[localID] = modelValue
+                    if let reasoning = parseReasoning(dict) { reasoningMetadata[localID] = reasoning }
                     let draftPath = resolvedURL.appendingPathComponent("draft").path
                     if FileManager.default.fileExists(atPath: draftPath) {
                         resolvedDraftDirectories[localID] = draftPath
@@ -51,6 +64,7 @@ struct SplashModelDiscovery {
                 } else if isValidModel(modelID: modelValue) {
                     // owner/repo format: use directly
                     models.insert(modelValue)
+                    if let reasoning = parseReasoning(dict) { reasoningMetadata[modelValue] = reasoning }
                 }
             }
         }
@@ -75,6 +89,7 @@ struct SplashModelDiscovery {
 
                 let localID = "local/\(family.isEmpty ? resolvedDir.lastPathComponent : family)"
 
+                if let reasoning = parseReasoning(dict) { reasoningMetadata[localID] = reasoning }
                 // Skip if already discovered via .selections
                 guard !models.contains(localID) else { continue }
                 models.insert(localID)
@@ -103,6 +118,20 @@ struct SplashModelDiscovery {
         }
 
         return models.sorted()
+    }
+
+    /// Reads the optional "reasoning" field of a parsed model.json, keeping only effort
+    /// levels the server understands. Returns nil when the field is absent.
+    private static func parseReasoning(_ dict: [String: Any]) -> Reasoning? {
+        guard let reasoning = dict["reasoning"] as? [String: Any] else { return nil }
+        let known: Set<String> = ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+        let efforts = ((reasoning["efforts"] as? [String]) ?? [])
+            .map { $0.lowercased() }
+            .filter { known.contains($0) }
+        let defaultEffort = (reasoning["default"] as? String)?.lowercased() ?? ""
+        return Reasoning(thinks: reasoning["thinks"] as? Bool ?? true,
+                         efforts: efforts,
+                         defaultEffort: known.contains(defaultEffort) ? defaultEffort : "")
     }
 
     private static func isValidModel(modelID: String) -> Bool {
