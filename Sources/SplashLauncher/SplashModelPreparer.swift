@@ -83,6 +83,7 @@ final class SplashModelPreparer: ObservableObject {
 
         partialLine = Data()
         currentModelId = nil
+        wasStoppedIntentionally = false
         state = .preparing(progress: 0)
 
         self.process = process
@@ -165,20 +166,22 @@ final class SplashModelPreparer: ObservableObject {
     private func handleExit() {
         process = nil
 
-        // If we didn't already report ready or failed, check if output indicates success
+        // If we intentionally stopped (user clicked Save/Discard), don't report failure
+        if wasStoppedIntentionally {
+            wasStoppedIntentionally = false
+            return
+        }
+
+        // If we didn't already report ready or failed, the process exited unexpectedly
         if case .idle = state {
-            // Use the last line of output to check for success/failure
-            // Since we don't store all output, just report based on state
-            if state == .idle {
-                // The process exited without triggering Ready or Error, which could
-                // mean it completed silently or failed silently
-                // Default to a generic failure
-                state = .failed(message: "Splash exited without a Ready message. Check the output for details.")
-            }
+            state = .failed(message: "Splash exited without a Ready message. Check the output for details.")
         }
     }
 
+    private var wasStoppedIntentionally = false
+
     func stop() {
+        wasStoppedIntentionally = true
         process?.terminate()
         process = nil
         state = .idle

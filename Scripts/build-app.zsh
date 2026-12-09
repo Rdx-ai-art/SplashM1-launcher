@@ -12,8 +12,17 @@ if [[ ! -s "$icon" || "$mark" -nt "$icon" || Scripts/make-icon/main.swift -nt "$
 fi
 swift build -c release --product SplashLauncher
 app='dist/Splash Launcher.app'
-# Release builds pass the version from the git tag; local builds use the default.
-version="${SPLASH_LAUNCHER_VERSION:-0.1.0}"
+# Release builds pass the version from the git tag. Local builds default to the
+# latest git tag (leading "v" stripped) so the installed app reports a version at
+# least equal to the newest public release — otherwise the in-app update checker
+# (which compares against GitHub releases) would permanently claim an update.
+if [[ -n "${SPLASH_LAUNCHER_VERSION:-}" ]]; then
+  version="$SPLASH_LAUNCHER_VERSION"
+else
+  latest_tag="$(git describe --tags --abbrev=0 2>/dev/null)"
+  version="${latest_tag#v}"
+  [[ -n "$version" ]] || version="0.1.0"
+fi
 build="${SPLASH_LAUNCHER_BUILD:-1}"
 [[ "$version" =~ '^[0-9]+\.[0-9]+\.[0-9]+$' && "$build" =~ '^[0-9]+$' ]] || { print -u2 "Invalid version or build number."; exit 1; }
 # Start from an empty bundle so files from earlier builds can't linger in the app.

@@ -82,4 +82,36 @@ struct SplashVersionDiscovery {
         let args = ["-u", version.launcherPath] + arguments
         return (executable: version.pythonPath, args: args)
     }
+
+    /// Removes an installed engine version from disk.
+    ///
+    /// Safety net: refuses to delete whatever the `current` symlink points at, so
+    /// a mistaken delete can never break the "Latest (current)" fallback. The UI
+    /// is responsible for also protecting the selected/running version.
+    static func deleteVersion(_ version: SplashEngineVersion) throws {
+        if currentVersionName() == version.name {
+            throw NSError(
+                domain: "SplashVersionDiscovery",
+                code: 1,
+                userInfo: [NSLocalizedDescriptionKey: "Version \(version.name) is the current engine and cannot be deleted."]
+            )
+        }
+        try FileManager.default.removeItem(atPath: version.path)
+    }
+
+    /// Total on-disk size of a version directory in bytes (0 if unreadable).
+    /// Walks every file, so it can take a moment for large engines — call it off
+    /// the main thread.
+    static func versionSize(_ version: SplashEngineVersion) -> Int64 {
+        let fm = FileManager.default
+        guard let enumerator = fm.enumerator(atPath: version.path) else { return 0 }
+        var total: Int64 = 0
+        for case let relative as String in enumerator {
+            if let attrs = try? fm.attributesOfItem(atPath: version.path + "/" + relative),
+               let size = attrs[.size] as? Int64 {
+                total += size
+            }
+        }
+        return total
+    }
 }

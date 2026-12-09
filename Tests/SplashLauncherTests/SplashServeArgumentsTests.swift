@@ -83,4 +83,18 @@ final class SplashServeArgumentsTests: XCTestCase {
         )
         XCTAssertEqual(arguments.last, "1")
     }
+
+    func testSamplingDefaultsUseRepeatableFlagsAndTrimValues() {
+        var configuration = SplashConfiguration()
+        configuration.samplingTemperature = "0.7"
+        configuration.samplingTopK = "40"
+        configuration.samplingMinP = " 0.05 "
+        configuration.samplingTopP = "   "
+        XCTAssertEqual(SplashServeArguments.serveArguments(configuration), [
+            "serve", "--model", configuration.model, "--host", "127.0.0.1", "--port", "8000",
+            "--sampling-default", "temperature=0.7",
+            "--sampling-default", "top_k=40",
+            "--sampling-default", "min_p=0.05",
+        ])
+    }
 }

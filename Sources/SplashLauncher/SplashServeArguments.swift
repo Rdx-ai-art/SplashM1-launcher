@@ -25,6 +25,9 @@ enum SplashServeArguments {
         if configuration.persistentCache { arguments.append("--persistent-cache") }
         if !configuration.thinkingTokenBudget.isEmpty { arguments += ["--thinking-token-budget", configuration.thinkingTokenBudget] }
         if !configuration.requestTimeout.isEmpty { arguments += ["--request-timeout", configuration.requestTimeout] }
+        for sampling in configuration.samplingDefaults {
+            arguments += ["--sampling-default", "\(sampling.name)=\(sampling.value)"]
+        }
         for flag in configuration.customFlags where !flag.trimmingCharacters(in: .whitespaces).isEmpty {
             let parts = flag.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
             arguments.append(contentsOf: parts)

@@ -77,4 +77,34 @@ final class SplashConfigurationTests: XCTestCase {
         XCTAssertEqual(configuration.host, "127.0.0.1")
         XCTAssertEqual(configuration.port, 8000)
     }
+
+    func testSettingsSavedByOlderBuildsStillDecode() throws {
+        // Schema without the sampling fields and without later optional keys:
+        // decoding must succeed instead of throwing keyNotFound and resetting
+        // every setting. This is why new fields stay optional.
+        let olderSchema = Data(#"{"model":"incoai/Qwen3.8-27B-Splash","host":"127.0.0.1","port":8000,"servedModelNames":[],"defaultReasoningEffort":"","kvFormat":"int8","maxMemory":"","maxContext":"","allowedHosts":[],"maxRequestSize":"","maxImagePixels":"","noWebUI":false,"customFlags":[],"idleRelease":"","maxCacheDisk":"","persistentCache":false,"thinkingTokenBudget":"","requestTimeout":"","localModelId":"","localModelDir":"","localDraftModel":"","localMmproj":""}"#.utf8)
+        let configuration = try JSONDecoder().decode(SplashConfiguration.self, from: olderSchema)
+        XCTAssertEqual(configuration.port, 8000)
+        XCTAssertNil(configuration.samplingTemperature)
+        XCTAssertNil(configuration.samplingMinP)
+        XCTAssertNil(configuration.validationError)
+    }
+
+    func testSamplingValidationAndRoundTrip() throws {
+        var configuration = SplashConfiguration()
+        configuration.samplingTemperature = "0.7"
+        configuration.samplingTopP = "0.95"
+        configuration.samplingTopK = "40"
+        configuration.samplingMinP = "0.05"
+        XCTAssertNil(configuration.validationError)
+        let data = try JSONEncoder().encode(configuration)
+        XCTAssertEqual(try JSONDecoder().decode(SplashConfiguration.self, from: data), configuration)
+        configuration.samplingTemperature = "hot"
+        XCTAssertNotNil(configuration.validationError)
+        configuration.samplingTemperature = "0.7"
+        configuration.samplingTopK = "40.5"
+        XCTAssertNotNil(configuration.validationError)
+        configuration.samplingTopK = "40"
+        XCTAssertNil(configuration.validationError)
+    }
 }

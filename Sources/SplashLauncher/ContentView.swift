@@ -1,11 +1,22 @@
 import AppKit
 import SwiftUI
 
+/// Which update sheet is presented. A single `.sheet(item:)` avoids the
+/// stacked-`.sheet` conflict where the second sheet silently fails to present.
+private enum UpdateSheetKind: Identifiable {
+    case engine
+    case app
+    var id: String { self == .engine ? "engine" : "app" }
+}
+
 /// The main window: sidebar, page header with the server controls, and the selected page.
 struct ContentView: View {
     @ObservedObject var controller: SplashProcessController
+    @ObservedObject var appUpdateChecker: SplashAppUpdateChecker
     @State private var page: LauncherPage = .overview
     @StateObject private var systemLoad = SystemLoadSampler()
+    @StateObject private var updateChecker = SplashUpdateChecker()
+    @State private var presentedSheet: UpdateSheetKind?
 
     var body: some View {
         HStack(spacing: 0) {
@@ -24,16 +35,49 @@ struct ContentView: View {
         }
         .tint(SplashTheme.accent)
         .frame(minWidth: 850, minHeight: 650)
-        .onAppear { systemLoad.start() }
+        .onAppear {
+            systemLoad.start()
+            // Automatic engine update check on every launch (opt-out in App settings).
+            if controller.configuration.engineUpdatesAutoCheckEnabled {
+                updateChecker.check()
+            }
+        }
         .onDisappear { systemLoad.stop() }
+        // One sheet at the window root, chosen by `presentedSheet`. Stacking two
+        // `.sheet` modifiers on the same view can silently drop the second one.
+        .sheet(item: $presentedSheet) { kind in
+            switch kind {
+            case .engine:
+                EngineUpdateSheet(controller: controller, updateChecker: updateChecker) {
+                    presentedSheet = nil
+                }
+            case .app:
+                AppUpdateSheet(checker: appUpdateChecker) {
+                    presentedSheet = nil
+                }
+            }
+        }
+        .onChange(of: updateChecker.shouldOpenSheet) { _, open in
+            if open {
+                presentedSheet = .engine
+                updateChecker.shouldOpenSheet = false
+            }
+        }
+        .onChange(of: appUpdateChecker.shouldOpenSheet) { _, open in
+            if open {
+                page = .app
+                presentedSheet = .app
+                appUpdateChecker.shouldOpenSheet = false
+            }
+        }
     }
 
     @ViewBuilder
     private var pageContent: some View {
         switch page {
         case .overview: scrolling { OverviewPage(controller: controller) }
-        case .settings: scrolling { SettingsPage(controller: controller) }
-        case .app: scrolling { AppPage() }
+        case .settings: scrolling { SettingsPage(controller: controller, updateChecker: updateChecker) }
+        case .app: scrolling { AppPage(controller: controller, appUpdateChecker: appUpdateChecker) }
         case .logs:
             // The log has its own scroll view, so it fills the window instead of scrolling with the page.
             LogsPage(controller: controller)
@@ -132,6 +176,25 @@ struct ContentView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(page == item ? [.isSelected] : [])
+                }
+                if updateChecker.isUpdateAvailable {
+                    Button {
+                        page = .settings
+                        updateChecker.shouldOpenSheet = true
+                    } label: {
+                        HStack(spacing: 9) {
+                            Image(systemName: "arrow.down.circle.fill").frame(width: 18)
+                            Text("Engine update").fontWeight(.semibold)
+                            Spacer()
+                            Circle().fill(Color.yellow).frame(width: 8, height: 8)
+                        }
+                        .padding(.horizontal, 13).padding(.vertical, 10)
+                        .foregroundStyle(Color.yellow)
+                        .background(Color.yellow.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("A newer Splash engine release is available. Click to see the changelog.")
                 }
             }
             Spacer()

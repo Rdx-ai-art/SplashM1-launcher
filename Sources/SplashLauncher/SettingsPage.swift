@@ -1,9 +1,189 @@
 import AppKit
 import SwiftUI
 
+/// Popup manager for installed engine versions: on-disk sizes, current/selected
+/// badges, and per-version delete. Nothing is scanned until this sheet opens —
+/// size calculation walks every file of every version, so it must never run on
+/// a plain Settings page visit.
+struct EngineVersionManagerSheet: View {
+    @ObservedObject var controller: SplashProcessController
+    var onDismiss: () -> Void
+
+    @State private var versions: [SplashEngineVersion] = []
+    @State private var sizes: [String: Int64] = [:]
+    @State private var isLoadingSizes = false
+    @State private var confirmingDelete: SplashEngineVersion?
+    @State private var showingDeleteConfirm = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("Installed engine versions").font(.headline)
+                Spacer()
+                Button("Done", action: onDismiss)
+                    .keyboardShortcut(.cancelAction)
+            }
+
+            if versions.isEmpty {
+                Text("No engine versions found.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(versions) { version in
+                            row(version)
+                            Divider()
+                        }
+                    }
+                }
+                .frame(maxHeight: .infinity)
+                .background(SplashTheme.inset, in: RoundedRectangle(cornerRadius: 10))
+            }
+
+            HStack(spacing: 8) {
+                if isLoadingSizes {
+                    ProgressView().controlSize(.small)
+                    Text("Calculating sizes…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if controller.state.isRunning {
+                    Label("Stop the server to delete engine versions.", systemImage: "lock.fill")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+                Spacer()
+                Button("Refresh") { reload() }
+                    .font(.caption)
+            }
+        }
+        .padding(20)
+        // Fixed width AND height: without the height the sheet window sizes to
+        // the ScrollView's collapsed ideal and opens short (user must drag it).
+        .frame(width: 660, height: 580)
+        .onAppear { reload() }
+        .confirmationDialog(
+            confirmingDelete.map { "Delete engine \($0.name)?" } ?? "Delete engine version?",
+            isPresented: $showingDeleteConfirm,
+            titleVisibility: .visible
+        ) {
+            Button("Delete", role: .destructive) {
+                if let version = confirmingDelete {
+                    delete(version)
+                }
+                confirmingDelete = nil
+            }
+            Button("Cancel", role: .cancel) { confirmingDelete = nil }
+        } message: {
+            Text("This permanently removes the engine build and all its files from disk. This action cannot be undone.")
+        }
+    }
+
+    private func row(_ version: SplashEngineVersion) -> some View {
+        let isProtected = isProtected(version)
+        return HStack(alignment: .firstTextBaseline, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(version.name).font(.callout).textSelection(.enabled)
+                    if SplashVersionDiscovery.currentVersionName() == version.name {
+                        badge("current", color: .green)
+                    }
+                    if controller.configuration.selectedEngineVersion == version.name {
+                        badge("selected", color: .blue)
+                    }
+                }
+                Text(detail(version)).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            Button("Delete", role: .destructive) {
+                confirmingDelete = version
+                showingDeleteConfirm = true
+            }
+            .font(.caption)
+            .disabled(controller.state.isRunning || isProtected)
+            .help(helpText(version, isProtected: isProtected))
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+    }
+
+    private func badge(_ text: String, color: Color) -> some View {
+        Text(text)
+            .font(.caption2.weight(.medium))
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(color.opacity(0.18), in: Capsule())
+            .foregroundStyle(color)
+    }
+
+    private func detail(_ version: SplashEngineVersion) -> String {
+        if let bytes = sizes[version.name] {
+            return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+        }
+        return isLoadingSizes ? "Calculating size…" : "—"
+    }
+
+    private func helpText(_ version: SplashEngineVersion, isProtected: Bool) -> String {
+        if controller.state.isRunning {
+            return "Stop the server to manage engine versions."
+        }
+        if isProtected {
+            if SplashVersionDiscovery.currentVersionName() == version.name {
+                return "This is the current engine, used by \"Latest (current)\"."
+            }
+            return "This is the selected engine version."
+        }
+        return "Delete this engine version from disk."
+    }
+
+    private func isProtected(_ version: SplashEngineVersion) -> Bool {
+        if SplashVersionDiscovery.currentVersionName() == version.name { return true }
+        if controller.configuration.selectedEngineVersion == version.name { return true }
+        return false
+    }
+
+    /// Loads the (cheap) version list right away; the size walk runs in the
+    /// background so the sheet stays responsive.
+    private func reload() {
+        let found = SplashVersionDiscovery.installedVersions()
+        versions = found
+        guard !found.isEmpty else {
+            sizes = [:]
+            isLoadingSizes = false
+            return
+        }
+        isLoadingSizes = true
+        Task {
+            let computed = await Task.detached(priority: .utility) {
+                var result: [String: Int64] = [:]
+                for version in found {
+                    result[version.name] = SplashVersionDiscovery.versionSize(version)
+                }
+                return result
+            }.value
+            await MainActor.run {
+                sizes = computed
+                isLoadingSizes = false
+            }
+        }
+    }
+
+    private func delete(_ version: SplashEngineVersion) {
+        Task {
+            await Task.detached(priority: .utility) {
+                try? SplashVersionDiscovery.deleteVersion(version)
+            }.value
+            await MainActor.run { reload() }
+        }
+    }
+}
+
 /// Model, connection and server options, the installed models list, and the API key.
 struct SettingsPage: View {
     @ObservedObject var controller: SplashProcessController
+    @ObservedObject var updateChecker: SplashUpdateChecker
     @State private var installedModels: [String] = []
     @State private var modelStorage: SplashModelStorage?
     @State private var useCustomModel = false
@@ -26,6 +206,7 @@ struct SettingsPage: View {
     @State private var confirmingDelete: SplashModelStorage.Model?
     @State private var showingDeleteConfirm = false
     @State private var showingCacheDeleteConfirm = false
+    @State private var showingVersionManager = false
 
     private var localModelReady: Bool {
         !localModelDir.isEmpty && FileManager.default.fileExists(atPath: localModelDir)
@@ -39,29 +220,44 @@ struct SettingsPage: View {
 
     private var unmanagedFlags: [FlagInfo] {
         [
+            FlagInfo(option: "--activations", value: "Activation precision (auto | bf16)"),
             FlagInfo(option: "--allow-idle-sleep", value: "Allow system sleep"),
             FlagInfo(option: "--allowed-host", value: "Extra HTTP Host names (repeatable)"),
             FlagInfo(option: "--allowed-origin", value: "Browser origins (repeatable)"),
+            FlagInfo(option: "--ane-ffn-minimum-rows", value: "Least rows for an ANE FFN split"),
+            FlagInfo(option: "--ane-ffn-share", value: "ANE share of the prefill FFN"),
             FlagInfo(option: "--announce-served-name", value: "Report alias in responses"),
             FlagInfo(option: "--cache-dir", value: "Persistent cache path"),
+            FlagInfo(option: "--cache-history-spacing", value: "SSD cache turn spacing (tokens)"),
+            FlagInfo(option: "--cached-states", value: "Cached state storage (int8 | exact)"),
+            FlagInfo(option: "--chat-template-file", value: "Custom Jinja chat template file"),
+            FlagInfo(option: "--contended-prefill-rows", value: "Smallest prefill under contention"),
             FlagInfo(option: "--decode-share", value: "Decode time ratio"),
             FlagInfo(option: "--disable-ane", value: "GPU-only prefill"),
-            FlagInfo(option: "--draft-model", value: "Alternative DFlash2 draft"),
+            FlagInfo(option: "--draft-revision", value: "Draft branch, tag, or commit"),
             FlagInfo(option: "--expert-memory", value: "Expert cache size"),
             FlagInfo(option: "--language-only", value: "Skip vision"),
+            FlagInfo(option: "--loop-adapter", value: "Looped Qwen4 adapter folder"),
             FlagInfo(option: "--max-cache-disk-writes", value: "Daily write budget"),
+            FlagInfo(option: "--max-concurrent-requests", value: "Requests the engine runs at once (1–8)"),
             FlagInfo(option: "--max-image-pixels", value: "Max pixels after resize (e.g. 4194304)"),
             FlagInfo(option: "--max-request-size", value: "Largest HTTP request body (e.g. 128MB)"),
-            FlagInfo(option: "--model-dir", value: "Local GGUF/MLX directory"),
-            FlagInfo(option: "--mmproj", value: "Vision projector GGUF"),
             FlagInfo(option: "--offline", value: "No Hub check"),
             FlagInfo(option: "--ple-memory", value: "PLE table memory"),
+            FlagInfo(option: "--prefill-bound-ms", value: "Prefill buffer bound (ms)"),
+            FlagInfo(option: "--prefill-bound-scope", value: "Prefill bound scope (buffer | command)"),
+            FlagInfo(option: "--prefill-mode", value: "Prefill mode (bounded | full)"),
             FlagInfo(option: "--queue-size", value: "Concurrent request limit"),
+            FlagInfo(option: "--reasoning-effort", value: "Force effort on every request"),
+            FlagInfo(option: "--recalibrate-ane", value: "Recalibrate the ANE share at start"),
             FlagInfo(option: "--revision", value: "Branch, tag, or commit"),
+            FlagInfo(option: "--shutdown-timeout", value: "Grace period for requests on stop"),
             FlagInfo(option: "--sparse-kv-memory", value: "SSD KV block memory"),
             FlagInfo(option: "--state-format", value: "fp32 | bf16"),
+            FlagInfo(option: "--strict-thinking", value: "No stop tokens while thinking"),
             FlagInfo(option: "--thinking-end-text", value: "End-of-thinking marker"),
             FlagInfo(option: "--verify-rows", value: "auto | all"),
+            FlagInfo(option: "--weights", value: "Weight loading (original | auto)"),
         ]
     }
 
@@ -151,6 +347,39 @@ struct SettingsPage: View {
                     .frame(width: 230)
                     .disabled(controller.state.isRunning)
                 }
+                HStack {
+                    SettingLabel("Installed versions",
+                                 helpText: "Engine builds installed on this Mac. Open the manager to check their sizes and delete old versions to free disk space. The current engine and the selected version are protected.")
+                    Spacer()
+                    Button("Manage…") { showingVersionManager = true }
+                        .font(.caption)
+                }
+                .sheet(isPresented: $showingVersionManager) {
+                    EngineVersionManagerSheet(controller: controller) {
+                        showingVersionManager = false
+                    }
+                }
+                HStack {
+                    SettingLabel("Engine updates",
+                                 helpText: "Check GitHub for a newer Splash engine build (paperniuk/splash, the M1/M2 port). Installing switches the splash-m1 pointer to the new version; the next start uses it.")
+                    Spacer()
+                    if let current = updateChecker.currentVersion {
+                        Text(current)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .monospaced()
+                    }
+                    Button("Check for updates") {
+                        // Open the sheet FIRST, then check. Calling check() in the
+                        // same tap as shouldOpenSheet races sheet presentation
+                        // against the state reset to .checking, which can leave the
+                        // sheet stuck on the spinner and the changelog never shown.
+                        // Opening first guarantees the user sees Checking… → result.
+                        updateChecker.shouldOpenSheet = true
+                        updateChecker.check()
+                    }
+                    .font(.caption)
+                }
             }
 
             Panel("Server settings", symbol: "slider.horizontal.3") {
@@ -174,6 +403,20 @@ struct SettingsPage: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                VStack(alignment: .leading, spacing: 8) {
+                    SettingLabel("Default sampling",
+                                 helpText: "Server-wide defaults for requests that set no sampling parameters of their own; a value sent with a request always wins. Blank fields use the model family's published defaults (Splash 1.7.8+).")
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 10) {
+                        samplingCell("Temperature", placeholder: "e.g. 0.7", text: samplingBinding(\.samplingTemperature))
+                        samplingCell("Top p", placeholder: "e.g. 0.95", text: samplingBinding(\.samplingTopP))
+                        samplingCell("Top k", placeholder: "e.g. 40", text: samplingBinding(\.samplingTopK))
+                        samplingCell("Presence penalty", placeholder: "e.g. 0", text: samplingBinding(\.samplingPresencePenalty))
+                        samplingCell("Frequency penalty", placeholder: "e.g. 0", text: samplingBinding(\.samplingFrequencyPenalty))
+                        samplingCell("Repetition penalty", placeholder: "e.g. 1", text: samplingBinding(\.samplingRepetitionPenalty))
+                        samplingCell("min p", placeholder: "e.g. 0.05", text: samplingBinding(\.samplingMinP))
+                    }
+                }
+                .disabled(isLocked)
                 HStack {
                     SettingLabel("KV cache format", helpText: "Precision of the context cache. int8 uses less memory; bf16 uses more memory for higher precision.")
                     Picker("", selection: $controller.configuration.kvFormat) {
@@ -751,6 +994,26 @@ struct SettingsPage: View {
     }
 
     private var isLocked: Bool { controller.state.isRunning }
+
+    /// Binding for an optional sampling field: empty text stores nil so saved
+    /// settings stay clean and the engine only receives flags that are set.
+    private func samplingBinding(_ keyPath: WritableKeyPath<SplashConfiguration, String?>) -> Binding<String> {
+        Binding(
+            get: { controller.configuration[keyPath: keyPath] ?? "" },
+            set: { controller.configuration[keyPath: keyPath] = $0.isEmpty ? nil : $0 }
+        )
+    }
+
+    private func samplingCell(_ title: String, placeholder: String, text: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            TextField(placeholder, text: text)
+                .textFieldStyle(.roundedBorder)
+                .accessibilityLabel(title)
+        }
+    }
 
     private func field(_ title: String, text: Binding<String>, prompt: String,
                        defaultValue: String, helpText: String) -> some View {

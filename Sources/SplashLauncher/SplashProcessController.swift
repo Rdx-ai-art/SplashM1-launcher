@@ -257,7 +257,11 @@ final class SplashProcessController: ObservableObject {
 
     /// Called by the app delegate. Returns true when quitting must wait for the child.
     func stopBeforeQuit(_ completion: @escaping () -> Void) -> Bool {
-        guard state.isRunning else { return false }
+        // Only wait when there is an owned child to wait for. If the state ever
+        // reports running without a process, returning true here would defer the
+        // quit forever — stop() would no-op and the completion would never fire —
+        // leaving the app stuck instead of terminating (or relaunching).
+        guard state.isRunning, ownedProcess != nil else { return false }
         restartPending = false
         quitCompletion = completion
         stop()

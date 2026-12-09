@@ -2,13 +2,14 @@
 
 [![Tests](https://github.com/Rdx-ai-art/splashM1-launcher/actions/workflows/tests.yml/badge.svg)](https://github.com/Rdx-ai-art/splashM1-launcher/actions/workflows/tests.yml)
 
-A native macOS app for starting, stopping and monitoring a local Splash model server,
-without the command line. Built and tested for **Splash-M1**, the community port of
+A native macOS app for starting, stopping, monitoring and updating a local Splash model
+server, without the command line. Built and tested for **Splash-M1**, the community port of
 Inco's Splash for M1 and M2 Macs.
 
 > **Unofficial.** Splash Launcher is an independent project. It is not made by,
-> affiliated with, or endorsed by the developers of Splash. It controls an existing
-> Splash installation and never installs, updates or modifies Splash itself.
+> affiliated with, or endorsed by the developers of Splash. It can check for and install
+> updates to your Splash-M1 engine and to the launcher itself, but only when you explicitly
+> ask it to — checking may be automatic, installing never is.
 
 <img alt="Splash Launcher's Overview: the loaded model, server status, memory and token activity" src="screenshots/overview-dark.png">
 
@@ -17,7 +18,8 @@ Inco's Splash for M1 and M2 Macs.
 1. **Install Splash-M1** by following the instructions at
    [paperniuk/splash](https://github.com/paperniuk/splash). Splash Launcher controls an
    existing installation and doesn't install Splash for you; if it can't find `splash-m1`, it
-   says so and links to that page.
+   says so and links to that page. Once Splash-M1 is installed, the launcher can keep it up
+   to date — see **Engine & app updates** under Features.
 2. **Get Splash Launcher**, either way:
    - **Download** the zip from the
      [latest release](https://github.com/Rdx-ai-art/splashM1-launcher/releases/latest), unzip
@@ -40,12 +42,25 @@ Inco's Splash for M1 and M2 Macs.
 
 - **Splash** is Inco AI's local inference engine for M3 and newer Macs.
 - **Splash-M1** is a community port of Splash for M1 and M2 Macs. You install it separately.
-- **Splash Launcher** (this app) starts, stops and monitors Splash-M1. It doesn't run models
-  itself, and your chat apps talk to the Splash-M1 server directly, not through the launcher.
+- **Splash Launcher** (this app) starts, stops and monitors Splash-M1, and can update both
+  the engine and itself. It doesn't run models itself, and your chat apps talk to the
+  Splash-M1 server directly, not through the launcher.
 
 ## Features
 
 - **Start, stop and restart** Splash with one click, and open its web chat page.
+- **Engine & app updates:**
+  - Checks GitHub for a newer Splash-M1 engine build (paperniuk/splash) on launch —
+    automatic, and switchable off in Settings — and shows an "Engine update" badge in the
+    sidebar when one exists. The update sheet shows the release changelog; installing runs
+    the release's official installer command, and "Restart app now" finishes the switch.
+  - Checks for Splash Launcher updates via "Check for app updates" (menu bar or Settings →
+    App) and installs them in-app: downloads the release zip, swaps the app bundle and
+    relaunches. The menu bar shows the update status.
+- **Installed engine versions manager:** on-disk size for every installed engine build,
+  current/selected badges, and per-version delete with a confirmation dialog. The current
+  and the selected version are protected, and deleting requires the server to be stopped.
+  Sizes are only measured when the manager opens.
 - **Server version** displayed on the Overview page.
 - **Port conflict detection:** gracefully reports when the port is already in use (e.g. a
   terminal `splash-m1` instance) without requiring termination.
@@ -54,9 +69,14 @@ Inco's Splash for M1 and M2 Macs.
     context limits, model aliases, and an optional API key stored in the macOS Keychain.
   - **Server performance:** idle release (`--idle-release`), max cache disk
     (`--max-cache-disk`), persistent cache (`--persistent-cache`), thinking token budget
-    (`--thinking-token-budget`), request timeout (`--request-timeout`).
+    (`--thinking-token-budget`), request timeout (`--request-timeout`), and default sampling
+    parameters — temperature, top p, top k, presence, frequency and repetition penalties, and
+    min p — passed as repeatable `--sampling-default` flags (Splash 1.7.8+). Blank fields
+    keep the model family's published defaults; values a client sends with a request still
+    win per request.
   - **Additional/Custom Flags:** free-form CLI arguments passed directly to Splash. A
-    "Show all available flags" popover lists unmanaged options alphabetically for reference.
+    "Show all available flags" popover lists the launcher-unmanaged options alphabetically
+    for reference.
 - **Local Model Preparation:**
   - Choose a local GGUF/MLX model folder or file, optional draft model, and optional
     vision projector (mmproj).
@@ -69,7 +89,10 @@ Inco's Splash for M1 and M2 Macs.
   - Decode and Prefill tokens/sec (from Splash's `/status` API).
 - **Live overview:**
   - Readiness, memory use and limits, and context limit, as reported by Splash.
-  - Token activity for the whole server session.
+  - Token activity for the whole server session, plus uptime and server start time.
+  - Session stats: **vision encodes** (images encoded by the vision tower; repeated
+    images reuse cached embeddings for free) and **tokens per decode cycle** —
+    speculative-decoding efficiency, where higher means the draft model pays off.
   - A **Latest request** panel with prompt, cached and output tokens, time to first
     token, decode speed, and derived prefill, decode and total times.
 - **Models and Cache (SSD, persistent) size:**
@@ -79,7 +102,7 @@ Inco's Splash for M1 and M2 Macs.
   - **Persistent KV cache** size and location (`~/Library/Caches/Splash/prefix-cache/`).
 - **Server output** log that fits the window, with auto-scroll (anchored left), Copy,
   download progress bars that update in place, and any API key redacted.
-- **Menu bar** control to reopen the window or stop the server.
+- **Menu bar** control to reopen the window or stop the server, plus app-update status.
 - **Optional extras:** launch at login, and a light, dark or system appearance.
 - **Settings persist** across app restarts (stored in macOS UserDefaults).
 
@@ -118,7 +141,7 @@ Xcode, because the Command Line Tools don't include XCTest.
 swift test
 ```
 
-To publish a release, push a version tag such as `v1.1.0`. The
+To publish a release, push a version tag such as `v2.0.0`. The
 [Release workflow](.github/workflows/release.yml) then runs the tests, builds the app with
 that version number, and attaches the zip and its SHA-256 checksum to a GitHub Release.
 
@@ -133,6 +156,10 @@ that version number, and attaches the zip and its SHA-256 checksum to a GitHub R
   existing process.
 - **No shell:** Splash is launched directly with an explicit argument list, never
   through a shell.
+- **Explicit installs:** the app may check for engine and launcher updates
+  automatically, but it never downloads or installs anything without an explicit click.
+  Engine updates run the release's official installer command; launcher updates swap the
+  app bundle from the release zip and relaunch.
 - **Keys stay hidden:** the API key is kept in the Keychain, passed to Splash through
   its environment, and redacted from the log view.
 - **Latest request panel:** this reads the summary line Splash prints after each

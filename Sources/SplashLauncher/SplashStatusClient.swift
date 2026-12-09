@@ -6,6 +6,26 @@ struct SplashStatus: Decodable, Equatable {
         let model: String?
         let host: String?
         let port: Int?
+        let startedAt: Double?
+        let pid: Int?
+
+        enum CodingKeys: String, CodingKey {
+            case model, host, port, pid
+            case startedAt = "started_at"
+        }
+    }
+
+    /// Vision (image encoding) usage reported by the engine.
+    struct VisionUsage: Decodable, Equatable {
+        let encodes: Int?
+        let embeddingReuses: Int?
+        let cachedBytes: Int64?
+
+        enum CodingKeys: String, CodingKey {
+            case encodes
+            case embeddingReuses = "embedding_reuses"
+            case cachedBytes = "cached_bytes"
+        }
     }
 
     struct HTTP: Decodable, Equatable {
@@ -82,6 +102,13 @@ struct SplashStatus: Decodable, Equatable {
     struct Scheduler: Decodable, Equatable {
         let prefilling: Int?
         let decoding: Int?
+        /// Total decode cycles (verification steps) since the server started.
+        let decodeBatches: Int?
+
+        enum CodingKeys: String, CodingKey {
+            case prefilling, decoding
+            case decodeBatches = "decode_batches"
+        }
     }
 
     let scheduler: Scheduler?
@@ -89,6 +116,7 @@ struct SplashStatus: Decodable, Equatable {
     let metrics: Metrics?
     let cache: CacheMetrics?
     let weights: WeightsStatus?
+    let vision: VisionUsage?
     /// Informational only: decoding must not fail if a future Splash changes or drops it.
     let schemaVersion: Int?
     let ready: Bool
@@ -102,11 +130,12 @@ struct SplashStatus: Decodable, Equatable {
     init(schemaVersion: Int? = nil, ready: Bool, maximumContextTokens: Int?, memoryPressure: String?,
          instance: Instance? = nil, http: HTTP? = nil, memoryActual: MemoryActual? = nil,
          memoryGovernor: MemoryGovernor? = nil, metrics: Metrics? = nil, scheduler: Scheduler? = nil,
-         cache: CacheMetrics? = nil, weights: WeightsStatus? = nil) {
+         cache: CacheMetrics? = nil, weights: WeightsStatus? = nil, vision: VisionUsage? = nil) {
         self.metrics = metrics
         self.scheduler = scheduler
         self.cache = cache
         self.weights = weights
+        self.vision = vision
         self.schemaVersion = schemaVersion
         self.ready = ready
         self.maximumContextTokens = maximumContextTokens
@@ -123,6 +152,7 @@ struct SplashStatus: Decodable, Equatable {
         case maximumContextTokens = "maximum_context_tokens"
         case memoryPressure = "memory_pressure"
         case instance, http, metrics, scheduler, cache, weights
+        case vision = "images"
         case memoryActual = "memory_actual"
         case memoryGovernor = "memory_governor"
     }

@@ -1,8 +1,10 @@
 import ServiceManagement
 import SwiftUI
 
-/// Launcher preferences: appearance and launch at login.
+/// Launcher preferences: appearance, launch at login, engine update checks, and app updates.
 struct AppPage: View {
+    @ObservedObject var controller: SplashProcessController
+    @ObservedObject var appUpdateChecker: SplashAppUpdateChecker
     @AppStorage("SplashLauncher.appearance") private var appearance = "system"
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginItemError: String?
@@ -32,11 +34,47 @@ struct AppPage: View {
                         .disabled(!isAppBundle)
                         .onChange(of: launchAtLogin) { _, enabled in updateLoginItem(enabled) }
                 }
+                HStack {
+                    SettingLabel("Check for engine updates automatically",
+                                 helpText: "On every app launch, check GitHub for a newer Splash engine release (paperniuk/splash). When one is found, an \"Engine update\" badge appears in the sidebar. Nothing is installed automatically — you choose in Settings.")
+                    Toggle("", isOn: Binding(
+                        get: { controller.configuration.engineUpdatesAutoCheckEnabled },
+                        set: { controller.configuration.autoCheckEngineUpdates = $0 }
+                    ))
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                        .accessibilityLabel("Check for engine updates automatically")
+                }
                 if !isAppBundle {
                     Text("Launch at login is available from an installed .app bundle.")
                         .foregroundStyle(.secondary)
                 }
                 if let loginItemError { Text(loginItemError).foregroundStyle(.red) }
+            }
+
+            Panel("App updates", symbol: "arrow.down.app") {
+                HStack {
+                    SettingLabel("Splash Launcher version",
+                                 helpText: "This launcher app. Check GitHub (Rdx-ai-art/splashM1-launcher) for a newer release. Installing downloads the update, replaces the app, and asks you to relaunch.")
+                    Spacer()
+                    Text(appUpdateChecker.currentVersion)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .monospaced()
+                    Button("Check for updates") {
+                        appUpdateChecker.check()
+                        appUpdateChecker.shouldOpenSheet = true
+                    }
+                    .font(.caption)
+                }
+                if appUpdateChecker.isUpdateAvailable {
+                    if case .updateAvailable(let release, _) = appUpdateChecker.state {
+                        Label("Version \(release.version) is available. Open the update sheet to see the changelog and install.",
+                              systemImage: "arrow.down.circle.fill")
+                            .font(.caption)
+                            .foregroundStyle(.yellow)
+                    }
+                }
             }
         }
     }

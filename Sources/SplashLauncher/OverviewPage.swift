@@ -58,6 +58,10 @@ struct OverviewPage: View {
                             Text("\(host):\(String(port))").textSelection(.enabled)
                         } else { Text("Address unavailable") }
                         Spacer()
+                        if let startedAt = status.instance?.startedAt {
+                            Text("Uptime \(uptimeString(from: startedAt)) · since \(startDateString(from: startedAt))")
+                                .textSelection(.enabled)
+                        }
                         if let pid = controller.state.processID { Text("PID \(String(pid))") }
                     }.font(.caption).foregroundStyle(.secondary)
                 } else {
@@ -112,6 +116,20 @@ struct OverviewPage: View {
                     detail: "inter-token latency",
                     symbol: "waveform.path.ecg",
                     help: "Median time between consecutive output tokens."
+                )
+                metricCard(
+                    "Vision encodes",
+                    value: liveStatus?.vision?.encodes.map { $0.formatted() } ?? "—",
+                    detail: liveStatus?.vision?.embeddingReuses.map { "\($0.formatted()) cache reuses" } ?? "image encoding calls",
+                    symbol: "eye",
+                    help: "Number of images the vision tower encoded this server session. Cached embeddings are reused when the same image repeats, so reuses are free."
+                )
+                metricCard(
+                    "Tokens / cycle",
+                    value: tokensPerCycle(liveStatus),
+                    detail: "output tokens per decode cycle",
+                    symbol: "arrow.left.arrow.right",
+                    help: "Average output tokens committed per decode cycle. Each cycle drafts a block of tokens that the target model verifies; higher means speculative decoding is paying off. 1.0 would mean no speedup from speculation."
                 )
             }
             latestRequestSection
@@ -221,5 +239,33 @@ struct OverviewPage: View {
     private func formattedBytes(_ bytes: Int?) -> String {
         guard let bytes, bytes >= 0 else { return "Unavailable" }
         return ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .binary)
+    }
+
+    /// Average output tokens committed per decode cycle (speculative-decoding efficiency).
+    private func tokensPerCycle(_ status: SplashStatus?) -> String {
+        guard let output = status?.metrics?.decodeOutputTokens,
+              let cycles = status?.scheduler?.decodeBatches,
+              cycles > 0, output > 0 else { return "—" }
+        return String(format: "%.2f", Double(output) / Double(cycles))
+    }
+
+    /// Human-readable uptime since a Unix timestamp, e.g. "3h 24m" or "2d 5h".
+    private func uptimeString(from timestamp: Double) -> String {
+        let seconds = Int(Date().timeIntervalSince1970 - timestamp)
+        guard seconds >= 0 else { return "—" }
+        let days = seconds / 86_400
+        let hours = (seconds % 86_400) / 3_600
+        let minutes = (seconds % 3_600) / 60
+        if days > 0 { return "\(days)d \(hours)h" }
+        if hours > 0 { return "\(hours)h \(minutes)m" }
+        if minutes > 0 { return "\(minutes)m" }
+        return "<1m"
+    }
+
+    /// Local start date/time for a Unix timestamp, e.g. "Dec 6, 2026 18:45".
+    private func startDateString(from timestamp: Double) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "MMM d, yyyy HH:mm"
+        return formatter.string(from: Date(timeIntervalSince1970: timestamp))
     }
 }
