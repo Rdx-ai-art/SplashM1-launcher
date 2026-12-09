@@ -15,13 +15,6 @@ struct SplashConfiguration: Codable, Equatable {
     var noWebUI: Bool = false
     var customFlags: [String] = []
     var selectedEngineVersion: String? = nil
-    /// Check GitHub for newer engine releases on every app launch. nil = default (on).
-    /// Must stay optional: a non-optional field with a default breaks decoding of
-    /// settings saved by older builds (keyNotFound → full settings reset).
-    var autoCheckEngineUpdates: Bool? = nil
-
-    /// Effective auto-check setting; treats nil (old saved settings) as enabled.
-    var engineUpdatesAutoCheckEnabled: Bool { autoCheckEngineUpdates ?? true }
 
     // Server performance flags
     var idleRelease: String = ""
@@ -29,17 +22,6 @@ struct SplashConfiguration: Codable, Equatable {
     var persistentCache: Bool = false
     var thinkingTokenBudget: String = ""
     var requestTimeout: String = ""
-
-    // Default sampling parameters (Splash 1.7.8+ --sampling-default, repeatable).
-    // Must stay optional: a new non-optional field breaks decoding of settings
-    // saved by older builds (keyNotFound → full settings reset).
-    var samplingTemperature: String? = nil
-    var samplingTopP: String? = nil
-    var samplingTopK: String? = nil
-    var samplingPresencePenalty: String? = nil
-    var samplingFrequencyPenalty: String? = nil
-    var samplingRepetitionPenalty: String? = nil
-    var samplingMinP: String? = nil
 
     // Local model settings (Splash 1.5.0+)
     var localModelId: String = ""
@@ -49,7 +31,13 @@ struct SplashConfiguration: Codable, Equatable {
 
     // Based on the tokenizer templates bundled with these two Splash packages.
     // Qwen3.6 ignores effort intensity; Splash maps any non-none effort to thinking on.
+    // Models whose model.json declares a "reasoning" field use those real levels instead.
     var reasoningEfforts: [String] {
+        if let reasoning = SplashModelDiscovery.reasoningMetadata[model] {
+            var efforts = reasoning.efforts
+            if reasoning.thinks && !efforts.contains("none") { efforts.insert("none", at: 0) }
+            return efforts
+        }
         switch model {
         case "incoai/Qwen3.8-27B-Splash": return ["none", "low", "medium", "xhigh"]
         case "incoai/Qwen3.6-35B-A3B-Splash": return ["none", "high"]
@@ -58,6 +46,18 @@ struct SplashConfiguration: Codable, Equatable {
     }
 
     var reasoningGuide: String? {
+        if let reasoning = SplashModelDiscovery.reasoningMetadata[model] {
+            let names = reasoningEfforts.map { $0 == "none" ? "thinking off" : Self.reasoningDisplayName($0) }
+            guard !names.isEmpty else { return nil }
+            let choices = names.count <= 1 ? names.joined()
+                : names.count == 2 ? "\(names[0]) or \(names[1])"
+                : names.dropLast().joined(separator: ", ") + ", or \(names.last!)"
+            var guide = "Choose \(choices)."
+            if !reasoning.defaultEffort.isEmpty {
+                guide = "Model default: \(Self.reasoningDisplayName(reasoning.defaultEffort)). " + guide
+            }
+            return guide
+        }
         switch model {
         case "incoai/Qwen3.8-27B-Splash":
             return "Model default: Extra high. Choose thinking off, Low, Medium, or Extra high."
@@ -67,6 +67,12 @@ struct SplashConfiguration: Codable, Equatable {
         }
     }
 
+    static func reasoningDisplayName(_ effort: String) -> String {
+        if effort == "none" { return "Thinking off" }
+        if effort == "xhigh" { return "Extra high" }
+        return effort.capitalized
+    }
+
     func reasoningLabel(_ effort: String) -> String {
         if reasoningGuide != nil && effort == "none" { return "Thinking off" }
         if model == "incoai/Qwen3.6-35B-A3B-Splash" && effort == "high" { return "Thinking on" }
@@ -74,33 +80,22 @@ struct SplashConfiguration: Codable, Equatable {
         return effort.capitalized
     }
 
-    mutating func normalizeReasoningEffort() {
-        if !defaultReasoningEffort.isEmpty && !reasoningEfforts.contains(defaultReasoningEffort) {
-            defaultReasoningEffort = ""
-        }
-    }
+    /// Generic effort names clients sometimes save; Splash's Qwen templates map these
+    /// onto real levels, so keep the user's intent instead of dropping it. Only applied
+    /// to models whose model.json declares real reasoning levels.
+    private static let reasoningEffortAliases: [String: String] = [
+        "minimal": "low", "medium": "high", "max": "xhigh",
+    ]
 
-    /// (engine parameter name, trimmed value) pairs for --sampling-default,
-    /// skipping blank fields; order follows the engine's parameter list.
-    var samplingDefaults: [(name: String, value: String)] {
-        let candidates: [(name: String, value: String?)] = [
-            (name: "temperature", value: samplingTemperature),
-            (name: "top_p", value: samplingTopP),
-            (name: "top_k", value: samplingTopK),
-            (name: "presence_penalty", value: samplingPresencePenalty),
-            (name: "frequency_penalty", value: samplingFrequencyPenalty),
-            (name: "repetition_penalty", value: samplingRepetitionPenalty),
-            (name: "min_p", value: samplingMinP),
-        ]
-        var result: [(name: String, value: String)] = []
-        for candidate in candidates {
-            guard let value = candidate.value else { continue }
-            let trimmed = value.trimmingCharacters(in: .whitespaces)
-            if !trimmed.isEmpty {
-                result.append((name: candidate.name, value: trimmed))
-            }
+    mutating func normalizeReasoningEffort() {
+        guard !defaultReasoningEffort.isEmpty, !reasoningEfforts.contains(defaultReasoningEffort) else { return }
+        if SplashModelDiscovery.reasoningMetadata[model] != nil,
+           let alias = Self.reasoningEffortAliases[defaultReasoningEffort],
+           reasoningEfforts.contains(alias) {
+            defaultReasoningEffort = alias
+            return
         }
-        return result
+        defaultReasoningEffort = ""
     }
 
     var validationError: String? {
@@ -166,26 +161,6 @@ struct SplashConfiguration: Codable, Equatable {
         }
         if allowedHosts.contains(where: { $0.isEmpty || $0.rangeOfCharacter(from: .whitespacesAndNewlines) != nil }) {
             return "Allowed hosts cannot be empty or contain whitespace."
-        }
-        let samplingChecks: [(name: String, value: String?, integer: Bool)] = [
-            (name: "Temperature", value: samplingTemperature, integer: false),
-            (name: "Top p", value: samplingTopP, integer: false),
-            (name: "Top k", value: samplingTopK, integer: true),
-            (name: "Presence penalty", value: samplingPresencePenalty, integer: false),
-            (name: "Frequency penalty", value: samplingFrequencyPenalty, integer: false),
-            (name: "Repetition penalty", value: samplingRepetitionPenalty, integer: false),
-            (name: "min p", value: samplingMinP, integer: false),
-        ]
-        for check in samplingChecks {
-            guard let value = check.value else { continue }
-            let trimmed = value.trimmingCharacters(in: .whitespaces)
-            guard !trimmed.isEmpty else { continue }
-            let parses = check.integer ? Int(trimmed) != nil : Double(trimmed) != nil
-            if !parses {
-                return check.integer
-                    ? "\(check.name) must be a whole number such as 40."
-                    : "\(check.name) must be a number such as 0.7."
-            }
         }
         return nil
     }
