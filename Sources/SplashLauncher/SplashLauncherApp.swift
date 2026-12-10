@@ -41,6 +41,9 @@ struct SplashLauncherApp: App {
     }
 
     init() {
+        // Discover installed models (and their declared reasoning levels) before the
+        // controller normalizes the saved configuration against them.
+        _ = SplashModelDiscovery.installedModels()
         let settings = SplashSettingsStore()
         let savedPath = settings.loadExecutablePath()
         let discovery = SplashExecutableDiscovery.filesystem

@@ -77,6 +77,51 @@ final class SplashConfigurationTests: XCTestCase {
         XCTAssertNil(configuration.reasoningGuide)
     }
 
+    func testDeclaredReasoningLevelsReplaceGenericDefaults() {
+        SplashModelDiscovery.reasoningMetadata["local/Qwen4-35B-A3B"] =
+            SplashModelDiscovery.Reasoning(thinks: true, efforts: ["low", "high", "xhigh"], defaultEffort: "high")
+        defer { SplashModelDiscovery.reasoningMetadata = [:] }
+        var configuration = SplashConfiguration()
+        configuration.model = "local/Qwen4-35B-A3B"
+        XCTAssertEqual(configuration.reasoningEfforts, ["none", "low", "high", "xhigh"])
+        XCTAssertEqual(configuration.reasoningGuide,
+                       "Model default: High. Choose thinking off, Low, High, or Extra high.")
+        XCTAssertEqual(configuration.reasoningLabel("none"), "Thinking off")
+        XCTAssertEqual(configuration.reasoningLabel("xhigh"), "Extra high")
+        for effort in configuration.reasoningEfforts {
+            configuration.defaultReasoningEffort = effort
+            XCTAssertNil(configuration.validationError, effort)
+        }
+        // A saved generic level maps onto the real one instead of being dropped.
+        configuration.defaultReasoningEffort = "max"
+        configuration.normalizeReasoningEffort()
+        XCTAssertEqual(configuration.defaultReasoningEffort, "xhigh")
+        configuration.defaultReasoningEffort = "minimal"
+        configuration.normalizeReasoningEffort()
+        XCTAssertEqual(configuration.defaultReasoningEffort, "low")
+        configuration.defaultReasoningEffort = "medium"
+        configuration.normalizeReasoningEffort()
+        XCTAssertEqual(configuration.defaultReasoningEffort, "high")
+        configuration.defaultReasoningEffort = "bogus"
+        configuration.normalizeReasoningEffort()
+        XCTAssertEqual(configuration.defaultReasoningEffort, "")
+    }
+
+    func testDeclaredNonThinkingModelOmitsNoneAndGuideFallsBack() {
+        SplashModelDiscovery.reasoningMetadata["local/NoThink"] =
+            SplashModelDiscovery.Reasoning(thinks: false, efforts: ["low"], defaultEffort: "")
+        defer { SplashModelDiscovery.reasoningMetadata = [:] }
+        var configuration = SplashConfiguration()
+        configuration.model = "local/NoThink"
+        XCTAssertEqual(configuration.reasoningEfforts, ["low"])
+        XCTAssertEqual(configuration.reasoningGuide, "Choose Low.")
+        configuration.defaultReasoningEffort = "high"
+        XCTAssertNotNil(configuration.validationError)
+        configuration.normalizeReasoningEffort()
+        XCTAssertEqual(configuration.defaultReasoningEffort, "")
+        XCTAssertNil(configuration.validationError)
+    }
+
     func testDefaults() {
         let configuration = SplashConfiguration()
         XCTAssertEqual(configuration.model, "incoai/Qwen3.8-27B-Splash")

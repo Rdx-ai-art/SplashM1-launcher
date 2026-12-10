@@ -988,13 +988,11 @@ struct SettingsPage: View {
                     if let data = try? String(contentsOf: modelJSON, encoding: .utf8),
                        let json = try? JSONSerialization.jsonObject(with: data.data(using: .utf8)!, options: []),
                        let dict = json as? [String: Any],
-                       let family = dict["family"] as? String,
                        let sourcePath = dict["model"] as? String,
-                       // Match the family name Splash recorded, or — for entries
-                       // renamed to the user's typed Model ID — the source
-                       // directory the entry resolves to.
-                       ("local/\(family)" == entry.id
-                        || SplashModelDiscovery.resolvedDirectories[entry.id] == sourcePath) {
+                       // Match the source directory the entry resolves to. With unique
+                       // per-variant local IDs this is the only precise match — comparing
+                       // family names could delete a different variant of the same family.
+                       SplashModelDiscovery.resolvedDirectories[entry.id] == sourcePath {
                         try? fm.removeItem(at: selection)
                         try? fm.removeItem(at: resolved)
                         // The selection's recorded source directory (matched

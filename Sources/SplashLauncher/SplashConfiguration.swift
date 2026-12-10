@@ -49,7 +49,13 @@ struct SplashConfiguration: Codable, Equatable {
 
     // Based on the tokenizer templates bundled with these two Splash packages.
     // Qwen3.6 ignores effort intensity; Splash maps any non-none effort to thinking on.
+    // Models whose model.json declares a "reasoning" field use those real levels instead.
     var reasoningEfforts: [String] {
+        if let reasoning = SplashModelDiscovery.reasoningMetadata[model] {
+            var efforts = reasoning.efforts
+            if reasoning.thinks && !efforts.contains("none") { efforts.insert("none", at: 0) }
+            return efforts
+        }
         switch model {
         case "incoai/Qwen3.8-27B-Splash": return ["none", "low", "medium", "xhigh"]
         case "incoai/Qwen3.6-35B-A3B-Splash": return ["none", "high"]
@@ -58,6 +64,18 @@ struct SplashConfiguration: Codable, Equatable {
     }
 
     var reasoningGuide: String? {
+        if let reasoning = SplashModelDiscovery.reasoningMetadata[model] {
+            let names = reasoningEfforts.map { $0 == "none" ? "thinking off" : Self.reasoningDisplayName($0) }
+            guard !names.isEmpty else { return nil }
+            let choices = names.count <= 1 ? names.joined()
+                : names.count == 2 ? "\(names[0]) or \(names[1])"
+                : names.dropLast().joined(separator: ", ") + ", or \(names.last!)"
+            var guide = "Choose \(choices)."
+            if !reasoning.defaultEffort.isEmpty {
+                guide = "Model default: \(Self.reasoningDisplayName(reasoning.defaultEffort)). " + guide
+            }
+            return guide
+        }
         switch model {
         case "incoai/Qwen3.8-27B-Splash":
             return "Model default: Extra high. Choose thinking off, Low, Medium, or Extra high."
@@ -67,6 +85,12 @@ struct SplashConfiguration: Codable, Equatable {
         }
     }
 
+    static func reasoningDisplayName(_ effort: String) -> String {
+        if effort == "none" { return "Thinking off" }
+        if effort == "xhigh" { return "Extra high" }
+        return effort.capitalized
+    }
+
     func reasoningLabel(_ effort: String) -> String {
         if reasoningGuide != nil && effort == "none" { return "Thinking off" }
         if model == "incoai/Qwen3.6-35B-A3B-Splash" && effort == "high" { return "Thinking on" }
@@ -74,10 +98,22 @@ struct SplashConfiguration: Codable, Equatable {
         return effort.capitalized
     }
 
+    /// Generic effort names clients sometimes save; Splash's Qwen templates map these
+    /// onto real levels, so keep the user's intent instead of dropping it. Only applied
+    /// to models whose model.json declares real reasoning levels.
+    private static let reasoningEffortAliases: [String: String] = [
+        "minimal": "low", "medium": "high", "max": "xhigh",
+    ]
+
     mutating func normalizeReasoningEffort() {
-        if !defaultReasoningEffort.isEmpty && !reasoningEfforts.contains(defaultReasoningEffort) {
-            defaultReasoningEffort = ""
+        guard !defaultReasoningEffort.isEmpty, !reasoningEfforts.contains(defaultReasoningEffort) else { return }
+        if SplashModelDiscovery.reasoningMetadata[model] != nil,
+           let alias = Self.reasoningEffortAliases[defaultReasoningEffort],
+           reasoningEfforts.contains(alias) {
+            defaultReasoningEffort = alias
+            return
         }
+        defaultReasoningEffort = ""
     }
 
     /// (engine parameter name, trimmed value) pairs for --sampling-default,
