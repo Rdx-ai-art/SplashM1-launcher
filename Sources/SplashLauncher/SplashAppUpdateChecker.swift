@@ -258,17 +258,18 @@ struct AppUpdateSheet: View {
                         }
                         Spacer()
                     }
-                    if let body = release.body, !body.isEmpty {
-                        ScrollView {
-                            Text(body)
-                                .font(.caption)
-                                .textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .frame(maxHeight: 220)
-                        .padding(10)
-                        .background(SplashTheme.inset, in: RoundedRectangle(cornerRadius: 8))
+                    // Always render the changelog box — a nil/empty body used to
+                    // skip it silently, so the sheet looked like it had no notes.
+                    ScrollView {
+                        Text(release.body.flatMap { $0.isEmpty ? nil : $0 }
+                            ?? "No release notes were published for this release.")
+                            .font(.caption)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    .frame(maxHeight: 220)
+                    .padding(10)
+                    .background(SplashTheme.inset, in: RoundedRectangle(cornerRadius: 8))
                     if let url = release.htmlURL {
                         Link("View release on GitHub", destination: URL(string: url) ?? URL(fileURLWithPath: "/"))
                             .font(.caption)
@@ -317,6 +318,10 @@ struct AppUpdateSheet: View {
             }
         }
         .padding(20)
-        .frame(width: 520)
+        // Fixed height: the sheet window is sized once at presentation. A check
+        // started from Settings presents mid-.checking (short content) and
+        // macOS never grows the window when the state later becomes
+        // .updateAvailable — the changelog got squeezed into an empty track.
+        .frame(width: 520, height: 480)
     }
 }

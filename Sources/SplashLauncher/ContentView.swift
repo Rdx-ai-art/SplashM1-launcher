@@ -41,6 +41,10 @@ struct ContentView: View {
             if controller.configuration.engineUpdatesAutoCheckEnabled {
                 updateChecker.check()
             }
+            // Launcher self-update check: silent, one request per launch. The
+            // sidebar badge only appears when a newer release exists; failures
+            // stay invisible (state .failed shows nothing in the sidebar).
+            appUpdateChecker.check()
         }
         .onDisappear { systemLoad.stop() }
         // One sheet at the window root, chosen by `presentedSheet`. Stacking two
@@ -195,6 +199,26 @@ struct ContentView: View {
                     }
                     .buttonStyle(.plain)
                     .help("A newer Splash engine release is available. Click to see the changelog.")
+                }
+                if appUpdateChecker.isUpdateAvailable {
+                    Button {
+                        // The onChange handler navigates to the App page and
+                        // opens the update sheet.
+                        appUpdateChecker.shouldOpenSheet = true
+                    } label: {
+                        HStack(spacing: 9) {
+                            Image(systemName: "arrow.down.app.fill").frame(width: 18)
+                            Text("App update").fontWeight(.semibold)
+                            Spacer()
+                            Circle().fill(SplashTheme.appUpdate).frame(width: 8, height: 8)
+                        }
+                        .padding(.horizontal, 13).padding(.vertical, 10)
+                        .foregroundStyle(SplashTheme.appUpdate)
+                        .background(SplashTheme.appUpdate.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("A newer Splash Launcher release is available. Click to see the changelog.")
                 }
             }
             Spacer()

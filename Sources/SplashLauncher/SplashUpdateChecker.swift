@@ -173,34 +173,6 @@ final class SplashUpdateChecker: ObservableObject {
         }
     }
 
-    /// Relaunches the app so the newly installed engine is used on next start.
-    ///
-    /// Opening the bundle while this instance is still running would only
-    /// re-activate it — LaunchServices never starts a second copy of an app that
-    /// is already running — so the relaunch is handed to a small shell helper
-    /// that outlives us: it waits until this process has fully exited (including
-    /// any graceful Splash shutdown) and only then asks LaunchServices for a
-    /// fresh instance. Without this, "Relaunch app now" can appear to do nothing.
-    func relaunchApp() {
-        let bundlePath = Bundle.main.bundlePath
-        guard bundlePath.hasSuffix(".app") else {
-            // Running unpackaged (swift run): nothing to relaunch into.
-            NSApp.terminate(nil)
-            return
-        }
-        let pid = ProcessInfo.processInfo.processIdentifier
-        let helper = Process()
-        helper.executableURL = URL(fileURLWithPath: "/bin/sh")
-        helper.arguments = ["-c", "while kill -0 \(pid) 2>/dev/null; do sleep 0.1; done; open \"\(bundlePath)\""]
-        do {
-            try helper.run()
-        } catch {
-            // Helper couldn't start; fall back to the direct (racy) approach.
-            NSWorkspace.shared.open(URL(fileURLWithPath: bundlePath))
-        }
-        NSApp.terminate(nil)
-    }
-
     func reset() {
         state = .idle
     }
@@ -315,22 +287,21 @@ struct EngineUpdateSheet: View {
                 .frame(maxWidth: .infinity, minHeight: 80, alignment: .leading)
 
             case .installedSuccessfully(let version):
+                // No relaunch button: the engine is installed and ready — the
+                // launcher picks it up on the next start. An engine update never
+                // needs the app itself to restart (and the old button didn't work).
                 VStack(alignment: .leading, spacing: 12) {
-                    Label("Update installed: \(version)", systemImage: "checkmark.circle.fill")
+                    Label("Version \(version) is now installed and ready to use!",
+                          systemImage: "checkmark.circle.fill")
                         .foregroundStyle(.green)
                         .font(.callout.weight(.semibold))
-                    Text("The new engine is on disk, but this app is still running the old one. Relaunch the app to use the updated engine.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                     HStack {
-                        Button("Relaunch app now") {
-                            updateChecker.relaunchApp()
-                        }
-                        .buttonStyle(.borderedProminent)
-                        Button("Later") {
+                        Spacer()
+                        Button("Done") {
                             onDismiss()
                             updateChecker.reset()
                         }
+                        .buttonStyle(.borderedProminent)
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: 80, alignment: .leading)
@@ -349,6 +320,9 @@ struct EngineUpdateSheet: View {
             }
         }
         .padding(20)
-        .frame(width: 520)
+        // Fixed height — same presentation-time sizing bug as AppUpdateSheet:
+        // presenting mid-.checking locks a short window that never grows when
+        // the result arrives, squeezing the changelog out of view.
+        .frame(width: 520, height: 480)
     }
 }

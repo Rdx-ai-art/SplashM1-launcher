@@ -15,7 +15,11 @@ struct SplashModelDiscovery {
     static var resolvedDraftDirectories: [String: String] = [:]
 
     /// Splash registers packages and 1.1 assemblies as owner/repository[:variant] links.
-    static func installedModels(in root: URL = directory) -> [String] {
+    /// `localModelId`/`localModelDir` label a prepared local model with the Model ID
+    /// the user typed (see the alias block at the end).
+    static func installedModels(in root: URL = directory,
+                                localModelId: String = "",
+                                localModelDir: String = "") -> [String] {
         var models: Set<String> = []
         resolvedDirectories = [:]
         resolvedDraftDirectories = [:]
@@ -100,6 +104,28 @@ struct SplashModelDiscovery {
                     models.insert(id)
                 }
             }
+        }
+
+        // The Model ID typed in Local Model Preparation labels the model in
+        // the launcher. Splash's registry only knows the family the engine
+        // detected (model.json "family" — from the engine's hardcoded FAMILIES
+        // list), so rename the entry whose source directory is the configured
+        // local model directory to the typed ID. The engine keeps its family
+        // identity underneath; only the launcher's label changes.
+        let typedId = localModelId.trimmingCharacters(in: .whitespaces)
+        // "local/default" is the preparer's old placeholder, not a name the
+        // user chose — configs saved by older builds still carry it, and
+        // renaming their model to it would be a regression, not a feature.
+        if !typedId.isEmpty, typedId != "local/default", typedId.hasPrefix("local/"),
+           !localModelDir.isEmpty,
+           let familyId = resolvedDirectories.first(where: { $0.value == localModelDir })?.key,
+           familyId != typedId {
+            resolvedDirectories[typedId] = resolvedDirectories[familyId]
+            if let draft = resolvedDraftDirectories[familyId] {
+                resolvedDraftDirectories[typedId] = draft
+            }
+            models.remove(familyId)
+            models.insert(typedId)
         }
 
         return models.sorted()

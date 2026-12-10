@@ -22,6 +22,12 @@ final class SplashConfigurationTests: XCTestCase {
         XCTAssertNotNil(configuration.validationError)
         configuration.servedModelNames = ["good-alias"]
         XCTAssertNil(configuration.validationError)
+        configuration.kvFormat = "nvfp4"
+        XCTAssertNil(configuration.validationError)
+        configuration.kvFormat = "q4"
+        XCTAssertNotNil(configuration.validationError)
+        configuration.kvFormat = "int8"
+        XCTAssertNil(configuration.validationError)
     }
 
     func testConfigurationRoundTripsWithoutSecrets() throws {

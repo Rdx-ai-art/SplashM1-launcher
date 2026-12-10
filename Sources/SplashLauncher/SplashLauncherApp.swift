@@ -55,7 +55,10 @@ struct SplashLauncherApp: App {
     }
 
     var body: some Scene {
-        WindowGroup(id: "main") {
+        // Singleton Window scene (not WindowGroup): openWindow(id: "main")
+        // focuses the existing window instead of stacking a new one — with a
+        // WindowGroup the menu bar's "Open…" buttons spawned duplicate windows.
+        Window("Splash Launcher", id: "main") {
             ContentView(controller: controller, appUpdateChecker: appUpdateChecker)
                 .preferredColorScheme(colorScheme)
         }

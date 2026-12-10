@@ -40,8 +40,12 @@ struct SplashModelStorage: Equatable {
     }
 
     static func scan(modelsRoot: URL = SplashModelDiscovery.directory,
-                     preparedCache: URL = preparedCacheDirectory) -> SplashModelStorage {
-        let ids = SplashModelDiscovery.installedModels(in: modelsRoot)
+                     preparedCache: URL = preparedCacheDirectory,
+                     localModelId: String = "",
+                     localModelDir: String = "") -> SplashModelStorage {
+        let ids = SplashModelDiscovery.installedModels(in: modelsRoot,
+                                                       localModelId: localModelId,
+                                                       localModelDir: localModelDir)
         
         // Resolve model paths: local models use their source directory, others use modelsRoot
         func modelPath(for id: String) -> URL? {

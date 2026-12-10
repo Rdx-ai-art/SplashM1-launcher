@@ -10,6 +10,9 @@ enum SplashTheme {
     static let panel = adaptive(light: 0xFFFFFF, dark: 0x2A2B28)
     static let inset = adaptive(light: 0xF0EFEA, dark: 0x333430)
     static let border = adaptive(light: 0xE6E4DC, dark: 0x3B3C37)
+    /// Sidebar badge for launcher app updates: a slightly dark red, clearly
+    /// distinct from the engine update's yellow so both badges can coexist.
+    static let appUpdate = adaptive(light: 0xAD3B2A, dark: 0xE57356)
 
     private static func adaptive(light: UInt32, dark: UInt32) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in

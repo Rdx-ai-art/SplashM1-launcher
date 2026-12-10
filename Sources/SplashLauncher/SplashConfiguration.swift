@@ -130,7 +130,7 @@ struct SplashConfiguration: Codable, Equatable {
         if model.contains(where: { $0.isWhitespace }) { return "Model ID cannot contain whitespace." }
         if host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Enter a host." }
         if !(1...65535).contains(port) { return "Port must be between 1 and 65535." }
-        if !["int8", "bf16"].contains(kvFormat) { return "KV format must be int8 or bf16." }
+        if !["int8", "bf16", "nvfp4"].contains(kvFormat) { return "KV format must be int8, bf16 or nvfp4." }
         if !defaultReasoningEffort.isEmpty && !reasoningEfforts.contains(defaultReasoningEffort) {
             return "Choose a supported reasoning effort."
         }

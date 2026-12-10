@@ -196,6 +196,9 @@ struct SettingsPage: View {
     @State private var localMmproj: String = ""
     @StateObject private var preparer = SplashModelPreparer()
     @State private var preparerOutput: String = ""
+    @State private var downloadModelId: String = ""
+    @State private var downloaderOutput: String = ""
+    @StateObject private var downloader = SplashModelDownloader()
     @State private var showingPrepareProgress = false
     @State private var isPreparing = false
     @State private var showingDraftDownload = false
@@ -322,6 +325,72 @@ struct SettingsPage: View {
                     installedModelsList
                 }
                 .onAppear { refreshModels() }
+
+                // Download a model from the Hub: run Splash's own startup path
+                // (serve --model <id>) on a temporary port so Splash downloads
+                // and prepares the model — and any compatible draft the family
+                // needs — exactly like a normal start would.
+                VStack(alignment: .leading, spacing: 8) {
+                    SettingLabel("Download model",
+                                 helpText: "Enter a Hugging Face repository ID (e.g. unsloth/Qwen4-35B-A3B-GGUF:Q4_K_M). Splash downloads and prepares it the same way a normal cli start would — including a compatible draft model when the family has one — on a temporary server. The model appears in the list above when it is ready.")
+                    HStack(spacing: 8) {
+                        TextField("owner/repository", text: $downloadModelId)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(maxWidth: 320)
+                            .disabled(isLocked || downloader.isBusy)
+                        Button("Download") { startModelDownload() }
+                            .disabled(isLocked || downloader.isBusy
+                                       || downloadModelId.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                    switch downloader.state {
+                    case .idle:
+                        EmptyView()
+                    case .downloading(let progress):
+                        HStack(spacing: 10) {
+                            ProgressView(value: progress).frame(width: 180)
+                            Text("\(Int(progress * 100))%").font(.callout).monospacedDigit()
+                            Text("Downloading — Splash prepares the model and any compatible draft…")
+                                .font(.caption).foregroundStyle(.secondary)
+                            Spacer()
+                            Button("Stop") { downloader.reset() }.font(.caption)
+                        }
+                    case .ready(let modelId):
+                        HStack(spacing: 8) {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                            Text("\(modelId) is installed. Pick it in the model list above to serve it.")
+                                .font(.callout)
+                            Spacer()
+                            Button("Dismiss") {
+                                downloader.reset()
+                                downloadModelId = ""
+                                downloaderOutput = ""
+                            }
+                            .font(.caption)
+                        }
+                    case .failed(let message):
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 8) {
+                                Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
+                                Text(message).font(.caption).foregroundStyle(.red)
+                                Spacer()
+                                Button("Try again") {
+                                    downloader.reset()
+                                    downloaderOutput = ""
+                                }
+                                .font(.caption)
+                            }
+                            if !downloaderOutput.isEmpty {
+                                Text(String(downloaderOutput.suffix(300)))
+                                    .font(.caption2).monospaced().foregroundStyle(.tertiary)
+                                    .lineLimit(3)
+                            }
+                        }
+                    }
+                }
+                .onChange(of: downloader.state) { _, state in
+                    if case .ready = state { refreshModels() }
+                }
+
                 field("Host", text: $controller.configuration.host,
                              prompt: "127.0.0.1", defaultValue: "127.0.0.1",
                              helpText: "The network address Splash listens on. 127.0.0.1 allows connections from this Mac only; 0.0.0.0 listens on all IPv4 interfaces.")
@@ -418,10 +487,11 @@ struct SettingsPage: View {
                 }
                 .disabled(isLocked)
                 HStack {
-                    SettingLabel("KV cache format", helpText: "Precision of the context cache. int8 uses less memory; bf16 uses more memory for higher precision.")
+                    SettingLabel("KV cache format", helpText: "Precision of the context cache. int8 uses less memory; bf16 uses more memory for higher precision. nvfp4 stores the 4-bit KV Qwen4-35B-A3B was trained with, in about 0.58× int8's memory — that model only.")
                     Picker("", selection: $controller.configuration.kvFormat) {
                         Text("int8 (default)").tag("int8")
                         Text("bf16").tag("bf16")
+                        Text("nvfp4 (4-bit)").tag("nvfp4")
                     }
                     .labelsHidden()
                     .frame(width: 230)
@@ -624,10 +694,18 @@ struct SettingsPage: View {
                     }
                 case .ready(let modelId):
                     VStack(alignment: .leading, spacing: 8) {
+                        // The Model ID the user typed wins. Splash's parsed
+                        // "identity:" line is only a fallback, and "local/default"
+                        // means parsing found nothing — so prefer the folder name,
+                        // the same default the Model ID field pre-fills. The old
+                        // code always saved the parsed value, silently discarding
+                        // whatever was typed.
+                        let effectiveId = effectivePreparedModelId(
+                            typed: localModelId, parsed: modelId, modelDir: localModelDir)
                         HStack {
                             Image(systemName: "checkmark.circle.fill")
                                 .foregroundStyle(.green)
-                            Text("Model \(modelId) is ready.").font(.callout.weight(.medium))
+                            Text("Model \(effectiveId) is ready.").font(.callout.weight(.medium))
                         }
                         Text("The model has been prepared and can now be selected and started.")
                             .font(.caption).foregroundStyle(.secondary)
@@ -637,18 +715,18 @@ struct SettingsPage: View {
                         }
                         HStack {
                             Button("Save & add to models list") {
-                                controller.configuration.localModelId = modelId
+                                controller.configuration.localModelId = effectiveId
                                 controller.configuration.localModelDir = localModelDir
                                 controller.configuration.localDraftModel = localDraftModel
                                 controller.configuration.localMmproj = localMmproj
-                                controller.configuration.model = modelId
+                                controller.configuration.model = effectiveId
                                 refreshModels()
                                 preparer.reset()
                                 preparerOutput = ""
                             }
                             .buttonStyle(.borderedProminent)
                             Button("Start Splash with this model") {
-                                controller.configuration.localModelId = modelId
+                                controller.configuration.localModelId = effectiveId
                                 controller.configuration.localModelDir = localModelDir
                                 controller.configuration.localDraftModel = localDraftModel
                                 controller.configuration.localMmproj = localMmproj
@@ -711,9 +789,16 @@ struct SettingsPage: View {
     }
 
     private func refreshModels() {
-        installedModels = SplashModelDiscovery.installedModels()
+        // Pass the saved local Model ID so the list shows the name the user
+        // typed instead of Splash's auto-detected family name.
+        let typedId = controller.configuration.localModelId
+        let typedDir = controller.configuration.localModelDir
+        installedModels = SplashModelDiscovery.installedModels(localModelId: typedId,
+                                                               localModelDir: typedDir)
         Task {
-            let storage = await Task.detached(priority: .utility) { SplashModelStorage.scan() }.value
+            let storage = await Task.detached(priority: .utility) {
+                SplashModelStorage.scan(localModelId: typedId, localModelDir: typedDir)
+            }.value
             modelStorage = storage
         }
         refreshCacheSizes()
@@ -858,6 +943,12 @@ struct SettingsPage: View {
                         showingDraftDownload = false
                     }
                 } else {
+                    if !draftDownloadOutput.isEmpty {
+                        Text(draftDownloadOutput)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                            .frame(maxWidth: 380, alignment: .leading)
+                    }
                     TextField("Drafter's HF repo ID (e.g. incoai/Inkling-2-Mini-DFlash2)", text: $draftDownloadId)
                         .textFieldStyle(.roundedBorder)
                         .frame(width: 380)
@@ -898,12 +989,17 @@ struct SettingsPage: View {
                        let json = try? JSONSerialization.jsonObject(with: data.data(using: .utf8)!, options: []),
                        let dict = json as? [String: Any],
                        let family = dict["family"] as? String,
-                       "local/\(family)" == entry.id {
+                       let sourcePath = dict["model"] as? String,
+                       // Match the family name Splash recorded, or — for entries
+                       // renamed to the user's typed Model ID — the source
+                       // directory the entry resolves to.
+                       ("local/\(family)" == entry.id
+                        || SplashModelDiscovery.resolvedDirectories[entry.id] == sourcePath) {
                         try? fm.removeItem(at: selection)
                         try? fm.removeItem(at: resolved)
-                        if let sourcePath = SplashModelDiscovery.resolvedDirectories[entry.id] {
-                            try? fm.removeItem(atPath: sourcePath)
-                        }
+                        // The selection's recorded source directory (matched
+                        // above) — the real model files live there.
+                        try? fm.removeItem(atPath: sourcePath)
                         break
                     }
                 }
@@ -1057,80 +1153,216 @@ struct SettingsPage: View {
 
     private func executeDraftDownload() {
         guard !draftDownloadId.isEmpty else { return }
+        let parts = draftDownloadId
+            .components(separatedBy: "/")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        guard parts.count == 2 else {
+            draftDownloadOutput = "Invalid repo ID. Use format: author/model-name"
+            return
+        }
+        let repoId = "\(parts[0])/\(parts[1])"
         draftDownloading = true
         draftDownloadOutput = ""
         draftDownloadProgress = 0
 
-        let parts = draftDownloadId.components(separatedBy: "/")
-        guard parts.count == 2 else {
-            draftDownloading = false
-            draftDownloadOutput = "Invalid repo ID. Use format: author/model-name"
-            return
-        }
-        let repoName = parts[1]
-        let cloneDir = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/Splash/models/\(repoName)")
+        let modelsRoot = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/Splash/models", isDirectory: true)
+        // Owner-prefixed folder (incoai-Qwen4-35B-A3B-DFlash2): different owners'
+        // same-named repos — and case variants like Dflash2/DFlash2 — no longer
+        // collide on the case-insensitive volume; re-downloading the same repo
+        // still replaces it, which is the intended update behavior.
+        let finalName = "\(parts[0])-\(parts[1])"
+        let finalDir = modelsRoot.appendingPathComponent(finalName, isDirectory: true)
+        // Stage the clone and only swap it in once the weights verify — a failed
+        // download must never destroy an existing draft. The old code deleted
+        // the target first, cloned second, and ignored the exit status.
+        let stagingDir = modelsRoot.appendingPathComponent(
+            ".download-\(finalName)-\(UUID().uuidString.prefix(8).lowercased())",
+            isDirectory: true)
 
-        // Remove existing clone if present
-        try? FileManager.default.removeItem(at: cloneDir)
-
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
-        process.arguments = ["clone", "https://huggingface.co/\(draftDownloadId)", cloneDir.path]
-
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = pipe
-
-        var output = Data()
-        pipe.fileHandleForReading.readabilityHandler = { handle in
-            let data = handle.availableData
-            guard !data.isEmpty else { return }
-            output.append(data)
-            let text = String(decoding: output, as: UTF8.self)
-            Task { @MainActor in
-                self.draftDownloadOutput = text
-                // Parse git progress: "Receiving objects:  75% (1234/1645)"
-                let patterns = ["Receiving objects:", "Resolving deltas:", "Checking out files:"]
-                for pattern in patterns {
-                    if let range = text.range(of: pattern) {
-                        let afterPattern = text[range.upperBound...]
-                        if let pctRange = afterPattern.range(of: #"^\s*\d+"#, options: .regularExpression) {
-                            let numStr = String(text[pctRange]).trimmingCharacters(in: .whitespaces)
-                            if let percent = Double(numStr), percent > 0 {
-                                let base: Double
-                                if text.contains("Receiving objects") { base = 0 }
-                                else if text.contains("Resolving deltas") { base = 60 }
-                                else { base = 80 }
-                                let span: Double
-                                if text.contains("Receiving objects") { span = 0.60 }
-                                else if text.contains("Resolving deltas") { span = 0.20 }
-                                else { span = 0.20 }
-                                self.draftDownloadProgress = min((base + percent / 100.0 * span), 1.0)
-                            }
-                        }
-                        break
+        DispatchQueue.global(qos: .userInitiated).async {
+            Self.runDraftDownload(repoId: repoId, stagingDir: stagingDir, finalDir: finalDir) { line in
+                DispatchQueue.main.async {
+                    self.draftDownloadOutput = line
+                    let value = Self.draftGitProgress(line)
+                    if value > 0 { self.draftDownloadProgress = value }
+                }
+            } completion: { success, message in
+                DispatchQueue.main.async {
+                    self.draftDownloading = false
+                    if success {
+                        self.localDraftModel = finalDir.path
+                        self.showingDraftDownload = false
+                        self.draftDownloadOutput = ""
+                    } else {
+                        // Keep the sheet open so the error stays visible and the
+                        // user can retry with a corrected repo ID.
+                        self.draftDownloadOutput = message
                     }
                 }
             }
         }
+    }
 
-        process.terminationHandler = { _ in
-            DispatchQueue.main.async {
-                self.draftDownloading = false
-                self.showingDraftDownload = false
-                if FileManager.default.fileExists(atPath: cloneDir.path) {
-                    self.localDraftModel = cloneDir.path
-                }
+    /// Clones `repoId` into `stagingDir`, verifies real weights landed, then
+    /// swaps the finished clone into `finalDir`. Runs synchronously on a
+    /// background queue; `progress` receives the accumulated git output and
+    /// `completion` runs once with the outcome.
+    private static func runDraftDownload(
+        repoId: String,
+        stagingDir: URL,
+        finalDir: URL,
+        progress: @escaping (String) -> Void,
+        completion: @escaping (Bool, String) -> Void
+    ) {
+        let fm = FileManager.default
+        // A GUI app inherits launchd's minimal PATH — without Homebrew's bin
+        // directories git cannot find git-lfs, and cloning an LFS repo yields
+        // pointer files (or fails the checkout outright). Terminal clones work,
+        // in-app ones didn't, for exactly this reason.
+        var environment = ProcessInfo.processInfo.environment
+        environment["PATH"] = (environment["PATH"] ?? "/usr/bin:/bin")
+            + ":/opt/homebrew/bin:/usr/local/bin"
+
+        func runGit(_ arguments: [String]) -> (status: Int32, output: String) {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+            process.arguments = arguments
+            process.environment = environment
+            let pipe = Pipe()
+            process.standardOutput = pipe
+            process.standardError = pipe
+            var collected = Data()
+            pipe.fileHandleForReading.readabilityHandler = { handle in
+                let data = handle.availableData
+                guard !data.isEmpty else { return }
+                collected.append(data)
+                progress(String(decoding: collected, as: UTF8.self))
+            }
+            do {
+                try process.run()
+            } catch {
+                pipe.fileHandleForReading.readabilityHandler = nil
+                return (-1, "Failed to start git: \(error.localizedDescription)")
+            }
+            process.waitUntilExit()
+            pipe.fileHandleForReading.readabilityHandler = nil
+            collected.append(pipe.fileHandleForReading.readDataToEndOfFile())
+            return (process.terminationStatus, String(decoding: collected, as: UTF8.self))
+        }
+
+        try? fm.createDirectory(at: finalDir.deletingLastPathComponent(),
+                                withIntermediateDirectories: true)
+
+        // 1. Clone into the staging directory (shallow — drafts are weights).
+        //    --progress: without it git suppresses the progress meter whenever
+        //    stderr is not a TTY — which it never is inside a GUI app — and the
+        //    download bar would sit at 0% for the entire clone.
+        progress("Cloning \(repoId)…")
+        let clone = runGit(["clone", "--progress", "--depth", "1",
+                            "https://huggingface.co/\(repoId)", stagingDir.path])
+        guard clone.status == 0 else {
+            try? fm.removeItem(at: stagingDir)
+            completion(false, "Download failed — git clone exited \(clone.status). Check the repo ID and your connection to huggingface.co, then try again.\(clone.output.suffix(300))")
+            return
+        }
+
+        // 2. Pointer files mean the LFS weights never arrived; pull them now.
+        if containsLFSPointers(stagingDir) {
+            progress("Downloading model weights (Git LFS)…")
+            let pull = runGit(["-C", stagingDir.path, "lfs", "pull"])
+            if pull.status != 0 || containsLFSPointers(stagingDir) {
+                try? fm.removeItem(at: stagingDir)
+                completion(false, "The model weights did not download (Git LFS failed). Make sure Git LFS is installed (brew install git-lfs, then git lfs install) and try again.\(pull.output.suffix(300))")
+                return
             }
         }
 
-        do {
-            try process.run()
-        } catch {
-            draftDownloading = false
-            draftDownloadOutput = "Failed to start git clone: \(error.localizedDescription)"
+        // 3. Verify real weights before touching any existing draft.
+        guard hasWeightFiles(stagingDir) else {
+            try? fm.removeItem(at: stagingDir)
+            completion(false, "The clone finished but no weight files (over 1 MB: .safetensors, .bin, .gguf, …) were found. Is this really a draft-model repository?")
+            return
         }
+
+        // 4. Swap: the old draft is removed only now that the new one verifies.
+        //    Owner-prefixed names keep different owners' drafts side by side;
+        //    re-downloading the same repo replaces it on purpose.
+        do {
+            if fm.fileExists(atPath: finalDir.path) {
+                try fm.removeItem(at: finalDir)
+            }
+            try fm.moveItem(at: stagingDir, to: finalDir)
+        } catch {
+            try? fm.removeItem(at: stagingDir)
+            completion(false, "Could not install the download: \(error.localizedDescription)")
+            return
+        }
+        progress("Installed.")
+        completion(true, "")
+    }
+
+    /// True when any small file under `directory` is a Git-LFS pointer, i.e.
+    /// the real content never downloaded.
+    private static func containsLFSPointers(_ directory: URL) -> Bool {
+        let fm = FileManager.default
+        guard let enumerator = fm.enumerator(
+            at: directory,
+            includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
+            options: [.skipsHiddenFiles]
+        ) else { return false }
+        for case let fileURL as URL in enumerator {
+            guard let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+                  values.isRegularFile == true,
+                  let size = values.fileSize, size < 4096 else { continue }
+            guard let handle = try? FileHandle(forReadingFrom: fileURL) else { continue }
+            defer { try? handle.close() }
+            let prefix = (try? handle.read(upToCount: 64)) ?? Data()
+            if String(decoding: prefix, as: UTF8.self)
+                .hasPrefix("version https://git-lfs.github.com/spec/v1") {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// True when the directory holds at least one plausible weight file over 1 MB.
+    private static func hasWeightFiles(_ directory: URL) -> Bool {
+        let weightExtensions: Set<String> = ["safetensors", "bin", "gguf", "pt", "npz", "onnx", "mlmodel"]
+        let fm = FileManager.default
+        guard let enumerator = fm.enumerator(
+            at: directory,
+            includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
+            options: [.skipsHiddenFiles]
+        ) else { return false }
+        for case let fileURL as URL in enumerator {
+            guard let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+                  values.isRegularFile == true,
+                  let size = values.fileSize, size > 1_000_000,
+                  weightExtensions.contains(fileURL.pathExtension.lowercased()) else { continue }
+            return true
+        }
+        return false
+    }
+
+    /// Maps git progress output to 0…1; later stages override earlier ones.
+    private static func draftGitProgress(_ text: String) -> Double {
+        let stages: [(pattern: String, base: Double, span: Double)] = [
+            ("Checking out files:", 80, 0.20),
+            ("Resolving deltas:", 60, 0.20),
+            ("Receiving objects:", 0, 0.60),
+        ]
+        for stage in stages {
+            guard let range = text.range(of: stage.pattern, options: .backwards) else { continue }
+            let after = text[range.upperBound...]
+            if let pctRange = after.range(of: #"^\s*\d+"#, options: .regularExpression),
+               let percent = Double(String(text[pctRange]).trimmingCharacters(in: .whitespaces)),
+               percent > 0 {
+                return min(stage.base + percent / 100.0 * stage.span, 1.0)
+            }
+        }
+        return 0
     }
 
     private func chooseMmproj() {
@@ -1168,6 +1400,38 @@ struct SettingsPage: View {
             path: localModelDir,
             size: ByteCountFormatter.string(fromByteCount: totalSize, countStyle: .file)
         )
+    }
+
+    /// The model ID to save after preparation: the typed Model ID wins, then
+    /// Splash's parsed identity, then the folder name (the field's own default).
+    private func effectivePreparedModelId(typed: String, parsed: String, modelDir: String) -> String {
+        let trimmed = typed.trimmingCharacters(in: .whitespaces)
+        if !trimmed.isEmpty { return trimmed }
+        if parsed != "local/default" { return parsed }
+        return "local/\(URL(fileURLWithPath: modelDir).lastPathComponent)"
+    }
+
+    /// Runs the Hub download through the selected engine version, resolving
+    /// the executable the same way the local-model preparer does.
+    private func startModelDownload() {
+        downloaderOutput = ""
+        downloader.port = 8003
+        if let selectedVersion = controller.configuration.selectedEngineVersion, !selectedVersion.isEmpty,
+           let version = SplashVersionDiscovery.installedVersions().first(where: { $0.name == selectedVersion }) {
+            downloader.executablePath = version.pythonPath
+            downloader.launcherPath = version.launcherPath
+        } else {
+            downloader.executablePath = controller.executable?.path ?? "splash-m1"
+            downloader.launcherPath = nil
+        }
+        downloader.download(modelId: downloadModelId) { line in
+            Task { @MainActor in
+                self.downloaderOutput += line + "\n"
+                if self.downloaderOutput.count > 4000 {
+                    self.downloaderOutput = String(self.downloaderOutput.suffix(2000))
+                }
+            }
+        }
     }
 
     private func prepareLocalModel() {

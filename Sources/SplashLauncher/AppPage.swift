@@ -62,8 +62,12 @@ struct AppPage: View {
                         .foregroundStyle(.secondary)
                         .monospaced()
                     Button("Check for updates") {
-                        appUpdateChecker.check()
+                        // Sheet first, then check — same presentation race the
+                        // engine updates button hit: check() in the same tap as
+                        // shouldOpenSheet can leave the sheet stuck on the
+                        // spinner and the changelog never shown.
                         appUpdateChecker.shouldOpenSheet = true
+                        appUpdateChecker.check()
                     }
                     .font(.caption)
                 }
