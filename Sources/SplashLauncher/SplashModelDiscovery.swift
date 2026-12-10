@@ -180,6 +180,16 @@ struct SplashModelDiscovery {
                 let id = "\(owner.lastPathComponent)/\(repo.lastPathComponent)"
                 if isValidModel(modelID: id) {
                     models.insert(id)
+                    // Hub packages carry their own model.json (through the
+                    // symlink) — parse the declared reasoning levels so the
+                    // dropdown matches the model instead of the generic list.
+                    let modelJSON = repo.appendingPathComponent("model.json")
+                    if let data = try? String(contentsOf: modelJSON, encoding: .utf8),
+                       let json = try? JSONSerialization.jsonObject(with: data.data(using: .utf8)!, options: []),
+                       let dict = json as? [String: Any],
+                       let reasoning = parseReasoning(dict) {
+                        reasoningMetadata[id] = reasoning
+                    }
                 }
             }
         }
@@ -201,6 +211,9 @@ struct SplashModelDiscovery {
             resolvedDirectories[typedId] = resolvedDirectories[familyId]
             if let draft = resolvedDraftDirectories[familyId] {
                 resolvedDraftDirectories[typedId] = draft
+            }
+            if let reasoning = reasoningMetadata[familyId] {
+                reasoningMetadata[typedId] = reasoning
             }
             models.remove(familyId)
             models.insert(typedId)

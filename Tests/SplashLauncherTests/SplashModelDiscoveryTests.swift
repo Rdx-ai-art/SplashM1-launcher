@@ -106,6 +106,59 @@ final class SplashModelDiscoveryTests: XCTestCase {
         XCTAssertTrue(SplashModelDiscovery.reasoningMetadata.isEmpty)
     }
 
+    func testTypedIdRenameCarriesReasoningMetadata() throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {
+            try? files.removeItem(at: root)
+            SplashModelDiscovery.reasoningMetadata = [:]
+        }
+        let models = root.appendingPathComponent("models")
+        let selections = models.appendingPathComponent(".selections")
+        try files.createDirectory(at: selections, withIntermediateDirectories: true)
+        let source = "/Users/x/.omlx/models/unsloth/Qwen4-35B-A3B-GGUF/UD-Q4_K_XL"
+        let bundle = root.appendingPathComponent("bundle")
+        try files.createDirectory(at: bundle, withIntermediateDirectories: true)
+        let json = """
+        {"model": "\(source)", "family": "Qwen4-35B-A3B", \
+        "reasoning": {"default": "high", "efforts": ["low", "high"], "thinks": true}}
+        """
+        try Data(json.utf8).write(to: bundle.appendingPathComponent("model.json"))
+        try files.createSymbolicLink(at: selections.appendingPathComponent("hash"), withDestinationURL: bundle)
+
+        let found = SplashModelDiscovery.installedModels(in: models,
+                                                         localModelId: "local/my-q4",
+                                                         localModelDir: source)
+        XCTAssertEqual(found, ["local/my-q4"])
+        XCTAssertEqual(SplashModelDiscovery.reasoningMetadata["local/my-q4"],
+                       SplashModelDiscovery.Reasoning(thinks: true, efforts: ["low", "high"], defaultEffort: "high"))
+    }
+
+    func testHubPackageDirectoriesParseReasoningMetadata() throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {
+            try? files.removeItem(at: root)
+            SplashModelDiscovery.reasoningMetadata = [:]
+        }
+        let models = root.appendingPathComponent("models")
+        let owner = models.appendingPathComponent("dicksondickson")
+        let cached = root.appendingPathComponent("cached")
+        try files.createDirectory(at: cached, withIntermediateDirectories: true)
+        let json = """
+        {"model": "dicksondickson/Swift-1.5-Qwen3.8-27b-oQ6e-bf16-mtp-MLX", \
+        "reasoning": {"default": "xhigh", "efforts": ["low", "medium", "xhigh"], "thinks": true}}
+        """
+        try Data(json.utf8).write(to: cached.appendingPathComponent("model.json"))
+        try files.createDirectory(at: owner, withIntermediateDirectories: true)
+        try files.createSymbolicLink(at: owner.appendingPathComponent("Swift-1.5-Qwen3.8-27b-oQ6e-bf16-mtp-MLX"),
+                                     withDestinationURL: cached)
+        let found = SplashModelDiscovery.installedModels(in: models)
+        XCTAssertEqual(found, ["dicksondickson/Swift-1.5-Qwen3.8-27b-oQ6e-bf16-mtp-MLX"])
+        XCTAssertEqual(SplashModelDiscovery.reasoningMetadata["dicksondickson/Swift-1.5-Qwen3.8-27b-oQ6e-bf16-mtp-MLX"],
+                       SplashModelDiscovery.Reasoning(thinks: true, efforts: ["low", "medium", "xhigh"], defaultEffort: "xhigh"))
+    }
+
     func testFindsNewAssembliesAndVariantsAlongsideLegacyPackages() throws {
         let files = FileManager.default
         let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
