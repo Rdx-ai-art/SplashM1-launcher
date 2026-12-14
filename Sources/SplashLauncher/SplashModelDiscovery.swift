@@ -25,6 +25,22 @@ struct SplashModelDiscovery {
     /// a "reasoning" field fall back to SplashConfiguration's built-in guesses.
     static var reasoningMetadata: [String: Reasoning] = [:]
 
+    /// True when a local model source is a GGUF file or a directory containing
+    /// GGUF weights. MLX checkpoints keep their vision tower in the checkpoint
+    /// and cannot be launched with a separate GGUF mmproj file.
+    static func isGGUFModel(at path: String) -> Bool {
+        let url = URL(fileURLWithPath: path)
+        if url.pathExtension.lowercased() == "gguf" { return true }
+
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory),
+              isDirectory.boolValue,
+              let entries = try? FileManager.default.contentsOfDirectory(atPath: path) else {
+            return false
+        }
+        return entries.contains { URL(fileURLWithPath: $0).pathExtension.lowercased() == "gguf" }
+    }
+
     /// Builds a stable local model ID from a source directory path and the model's family.
     /// Splash names every same-family assembly `local/<family>`, which collides when several
     /// variants (different quants, abliterated vs original) share one family. This derives a
