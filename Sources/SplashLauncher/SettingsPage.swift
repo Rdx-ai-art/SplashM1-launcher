@@ -414,9 +414,6 @@ struct SettingsPage: View {
                 field("Host", text: $controller.configuration.host,
                              prompt: "127.0.0.1", defaultValue: "127.0.0.1",
                              helpText: "The network address Splash listens on. 127.0.0.1 allows connections from this Mac only; 0.0.0.0 listens on all IPv4 interfaces.")
-                field("Allowed hosts", text: allowedHosts,
-                             prompt: "Comma-separated names", defaultValue: "None",
-                             helpText: "Additional HTTP Host names Splash accepts (repeatable --allowed-host). Useful behind reverse proxies or when clients send a different Host header.")
                 HStack {
                     SettingLabel("Port", defaultValue: "8000",
                                  helpText: "The network port for Splash's API and browser chat page. Use a port that is not already in use.")
