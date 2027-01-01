@@ -225,7 +225,6 @@ struct SettingsPage: View {
         [
             FlagInfo(option: "--activations", value: "Activation precision (auto | bf16)"),
             FlagInfo(option: "--allow-idle-sleep", value: "Allow system sleep"),
-            FlagInfo(option: "--allowed-host", value: "Extra HTTP Host names (repeatable)"),
             FlagInfo(option: "--allowed-origin", value: "Browser origins (repeatable)"),
             FlagInfo(option: "--ane-ffn-minimum-rows", value: "Least rows for an ANE FFN split"),
             FlagInfo(option: "--ane-ffn-share", value: "ANE share of the prefill FFN"),
@@ -242,15 +241,10 @@ struct SettingsPage: View {
             FlagInfo(option: "--language-only", value: "Skip vision"),
             FlagInfo(option: "--loop-adapter", value: "Looped Qwen4 adapter folder"),
             FlagInfo(option: "--max-cache-disk-writes", value: "Daily write budget"),
-            FlagInfo(option: "--max-concurrent-requests", value: "Requests the engine runs at once (1–8)"),
-            FlagInfo(option: "--max-image-pixels", value: "Max pixels after resize (e.g. 4194304)"),
-            FlagInfo(option: "--max-request-size", value: "Largest HTTP request body (e.g. 128MB)"),
-            FlagInfo(option: "--offline", value: "No Hub check"),
             FlagInfo(option: "--ple-memory", value: "PLE table memory"),
             FlagInfo(option: "--prefill-bound-ms", value: "Prefill buffer bound (ms)"),
             FlagInfo(option: "--prefill-bound-scope", value: "Prefill bound scope (buffer | command)"),
             FlagInfo(option: "--prefill-mode", value: "Prefill mode (bounded | full)"),
-            FlagInfo(option: "--queue-size", value: "Concurrent request limit"),
             FlagInfo(option: "--reasoning-effort", value: "Force effort on every request"),
             FlagInfo(option: "--recalibrate-ane", value: "Recalibrate the ANE share at start"),
             FlagInfo(option: "--revision", value: "Branch, tag, or commit"),
@@ -419,6 +413,9 @@ struct SettingsPage: View {
                 field("Host", text: $controller.configuration.host,
                              prompt: "127.0.0.1", defaultValue: "127.0.0.1",
                              helpText: "The network address Splash listens on. 127.0.0.1 allows connections from this Mac only; 0.0.0.0 listens on all IPv4 interfaces.")
+                field("Allowed hosts", text: allowedHosts,
+                             prompt: "Comma-separated names", defaultValue: "None",
+                             helpText: "Additional HTTP Host names Splash accepts (repeatable --allowed-host). Useful behind reverse proxies or when clients send a different Host header.")
                 HStack {
                     SettingLabel("Port", defaultValue: "8000",
                                  helpText: "The network port for Splash's API and browser chat page. Use a port that is not already in use.")
