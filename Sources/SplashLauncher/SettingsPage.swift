@@ -398,14 +398,14 @@ struct SettingsPage: View {
                 // needs — exactly like a normal start would.
                 VStack(alignment: .leading, spacing: 8) {
                     SettingLabel("Download model",
-                                 helpText: "Enter a Hugging Face repository ID (e.g. unsloth/Qwen4-35B-A3B-GGUF:Q4_K_M). Splash downloads and prepares it the same way a normal cli start would — including a compatible draft model when the family has one — on a temporary server. The model appears in the list above when it is ready.")
+                                 helpText: "Enter a Hugging Face repository ID (e.g. unsloth/Qwen4-35B-A3B-GGUF:Q4_K_M). Splash downloads and prepares it the same way a normal cli start would — including a compatible draft model when the family has one — on a temporary server. The model appears in the list above when it is ready. Works while the server runs: the temporary server takes its own port and lock.")
                     HStack(spacing: 8) {
                         TextField("owner/repository", text: $downloadModelId)
                             .textFieldStyle(.roundedBorder)
                             .frame(maxWidth: 320)
-                            .disabled(isLocked || downloader.isBusy)
+                            .disabled(downloader.isBusy)
                         Button("Download") { startModelDownload() }
-                            .disabled(isLocked || downloader.isBusy
+                            .disabled(downloader.isBusy
                                        || downloadModelId.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
                     switch downloader.state {
@@ -489,14 +489,14 @@ struct SettingsPage: View {
                     }
 
                     SettingLabel("Download LoRA",
-                                 helpText: "Enter a Hugging Face repository ID (e.g. mlx-community/Qwen4-LoRA); the adapter downloads into the LoRA directory above.")
+                                 helpText: "Enter a Hugging Face repository ID (e.g. mlx-community/Qwen4-LoRA); the adapter downloads into the LoRA directory above. Downloads work while the server runs; the adapter is available on the next start.")
                     HStack(spacing: 8) {
                         TextField("owner/repository", text: $downloadLoraId)
                             .textFieldStyle(.roundedBorder)
                             .frame(maxWidth: 320)
-                            .disabled(isLocked || loraDownloader.isBusy)
+                            .disabled(loraDownloader.isBusy)
                         Button("Download") { startLoraDownload() }
-                            .disabled(isLocked || loraDownloader.isBusy
+                            .disabled(loraDownloader.isBusy
                                        || downloadLoraId.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
                     switch loraDownloader.state {
