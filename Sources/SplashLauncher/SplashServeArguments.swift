@@ -19,6 +19,12 @@ enum SplashServeArguments {
         for host in configuration.allowedHosts where !host.isEmpty { arguments += ["--allowed-host", host] }
         if !configuration.maxRequestSize.isEmpty { arguments += ["--max-request-size", configuration.maxRequestSize] }
         if !configuration.maxImagePixels.isEmpty { arguments += ["--max-image-pixels", configuration.maxImagePixels] }
+        if let lora = configuration.loraAdapter, !lora.isEmpty { arguments += ["--lora", lora] }
+        if let value = configuration.maxConcurrentRequests, !value.isEmpty { arguments += ["--max-concurrent-requests", value] }
+        if let value = configuration.queueSize, !value.isEmpty { arguments += ["--queue-size", value] }
+        if let value = configuration.gpuShare, !value.isEmpty { arguments += ["--gpu-share", value] }
+        if let value = configuration.decodeGap, !value.isEmpty { arguments += ["--decode-gap", value] }
+        if configuration.offline == true { arguments.append("--offline") }
         if configuration.noWebUI { arguments.append("--no-webui") }
         if !configuration.idleRelease.isEmpty { arguments += ["--idle-release", configuration.idleRelease] }
         if !configuration.maxCacheDisk.isEmpty { arguments += ["--max-cache-disk", configuration.maxCacheDisk] }

@@ -122,6 +122,31 @@ final class SplashConfigurationTests: XCTestCase {
         XCTAssertNil(configuration.validationError)
     }
 
+    func testNewOptionalFieldsRoundTripAndLegacyDecode() throws {
+        var configuration = SplashConfiguration()
+        configuration.loraAdapter = "/tmp/lora"
+        configuration.maxConcurrentRequests = "4"
+        configuration.queueSize = "64"
+        configuration.gpuShare = "90"
+        configuration.decodeGap = "500"
+        configuration.offline = true
+        let roundTripped = try JSONDecoder().decode(
+            SplashConfiguration.self, from: try JSONEncoder().encode(configuration))
+        XCTAssertEqual(roundTripped, configuration)
+
+        // JSON saved by older builds lacks the new keys entirely; decoding must
+        // succeed with them nil rather than resetting all settings.
+        let data = try JSONEncoder().encode(SplashConfiguration())
+        var dict = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+        for key in ["loraAdapter", "maxConcurrentRequests", "queueSize", "gpuShare", "decodeGap", "offline"] {
+            dict.removeValue(forKey: key)
+        }
+        let legacy = try JSONDecoder().decode(
+            SplashConfiguration.self, from: try JSONSerialization.data(withJSONObject: dict))
+        XCTAssertNil(legacy.loraAdapter)
+        XCTAssertNil(legacy.offline)
+    }
+
     func testDefaults() {
         let configuration = SplashConfiguration()
         XCTAssertEqual(configuration.model, "incoai/Qwen3.8-27B-Splash")

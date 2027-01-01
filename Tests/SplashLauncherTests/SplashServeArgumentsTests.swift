@@ -27,6 +27,27 @@ final class SplashServeArgumentsTests: XCTestCase {
         XCTAssertFalse(SplashServeArguments.serveArguments(configuration).contains("--mmproj"))
     }
 
+    func testTier1FlagsEmitWhenSet() {
+        var configuration = SplashConfiguration()
+        configuration.loraAdapter = "/tmp/lora"
+        configuration.maxConcurrentRequests = "4"
+        configuration.queueSize = "64"
+        configuration.gpuShare = "90"
+        configuration.decodeGap = "500"
+        configuration.offline = true
+        configuration.maxRequestSize = "256M"
+        configuration.maxImagePixels = "1048576"
+        let arguments = SplashServeArguments.serveArguments(configuration)
+        XCTAssertTrue(arguments.contains("--lora"))
+        XCTAssertTrue(arguments.contains("--max-concurrent-requests"))
+        XCTAssertTrue(arguments.contains("--queue-size"))
+        XCTAssertTrue(arguments.contains("--gpu-share"))
+        XCTAssertTrue(arguments.contains("--decode-gap"))
+        XCTAssertTrue(arguments.contains("--offline"))
+        XCTAssertTrue(arguments.contains("--max-request-size"))
+        XCTAssertTrue(arguments.contains("--max-image-pixels"))
+    }
+
     func testServeArgumentsProducesServeSubcommandAndFlags() {
         let arguments = SplashServeArguments.serveArguments(
             SplashConfiguration(model: "incoai/Qwen3.8-27B-Splash", host: "127.0.0.1", port: 8000)

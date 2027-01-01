@@ -12,6 +12,14 @@ struct SplashConfiguration: Codable, Equatable {
     var allowedHosts: [String] = []
     var maxRequestSize: String = ""
     var maxImagePixels: String = ""
+    // Engine 1.9.x additions — Optional so JSON saved by older builds (which
+    // lack these keys) still decodes; nil means "Splash default".
+    var loraAdapter: String? = nil
+    var maxConcurrentRequests: String? = nil
+    var queueSize: String? = nil
+    var gpuShare: String? = nil
+    var decodeGap: String? = nil
+    var offline: Bool? = nil
     var noWebUI: Bool = false
     var customFlags: [String] = []
     var selectedEngineVersion: String? = nil

@@ -270,6 +270,31 @@ struct SettingsPage: View {
             set: { controller.configuration.servedModelNames = splitList($0) }
         )
     }
+    private var loraAdapterBinding: Binding<String> {
+        Binding(get: { controller.configuration.loraAdapter ?? "" },
+                set: { controller.configuration.loraAdapter = $0.isEmpty ? nil : $0 })
+    }
+    private var maxConcurrentRequestsBinding: Binding<String> {
+        Binding(get: { controller.configuration.maxConcurrentRequests ?? "" },
+                set: { controller.configuration.maxConcurrentRequests = $0.isEmpty ? nil : $0 })
+    }
+    private var queueSizeBinding: Binding<String> {
+        Binding(get: { controller.configuration.queueSize ?? "" },
+                set: { controller.configuration.queueSize = $0.isEmpty ? nil : $0 })
+    }
+    private var gpuShareBinding: Binding<String> {
+        Binding(get: { controller.configuration.gpuShare ?? "" },
+                set: { controller.configuration.gpuShare = $0.isEmpty ? nil : $0 })
+    }
+    private var decodeGapBinding: Binding<String> {
+        Binding(get: { controller.configuration.decodeGap ?? "" },
+                set: { controller.configuration.decodeGap = $0.isEmpty ? nil : $0 })
+    }
+    private var offlineBinding: Binding<Bool> {
+        Binding(get: { controller.configuration.offline ?? false },
+                set: { controller.configuration.offline = $0 })
+    }
+
     private var allowedHosts: Binding<String> {
         Binding(
             get: { controller.configuration.allowedHosts.joined(separator: ", ") },
@@ -455,6 +480,9 @@ struct SettingsPage: View {
                 field("Model aliases", text: aliases,
                              prompt: "Comma-separated names", defaultValue: "None",
                              helpText: "Extra names that API clients can use for the loaded model. Separate names with commas. This does not load additional models.")
+                field("LoRA adapter directory", text: loraAdapterBinding,
+                             prompt: "e.g. ~/adapters/my-lora", defaultValue: "None when blank",
+                             helpText: "Optional local PEFT LoRA adapter directory loaded with the model. Works for Hub and local models.")
                 HStack {
                     SettingLabel("Reasoning effort", helpText: "The default thinking level when a request does not specify one. Model default leaves the choice to the model. Higher levels may take longer and use more tokens.")
                     Picker("", selection: $controller.configuration.defaultReasoningEffort) {
@@ -504,6 +532,12 @@ struct SettingsPage: View {
                 field("Maximum context (tokens)", text: $controller.configuration.maxContext,
                              prompt: "e.g. 128K", defaultValue: "Automatic when blank",
                              helpText: "Limits the number of tokens in one request's context. 128K means 131,072 tokens. Blank lets Splash choose within the memory budget.")
+                field("Maximum concurrent requests", text: maxConcurrentRequestsBinding,
+                             prompt: "e.g. 4", defaultValue: "Splash default when blank",
+                             helpText: "How many requests Splash serves at once. Requests beyond this wait in the queue.")
+                field("Queue size", text: queueSizeBinding,
+                             prompt: "e.g. 64", defaultValue: "Splash default when blank",
+                             helpText: "How many waiting requests are kept before new ones are rejected.")
                 field("Idle release", text: $controller.configuration.idleRelease,
                              prompt: "e.g. 2m", defaultValue: "Automatic when blank",
                              helpText: "How long Splash stays loaded after the last request before releasing the model. e.g. 2m, 30s, 1h.")
@@ -525,6 +559,18 @@ struct SettingsPage: View {
                 field("Request timeout", text: $controller.configuration.requestTimeout,
                              prompt: "e.g. 120s", defaultValue: "Automatic when blank",
                              helpText: "Maximum time to wait for a request to complete before timing out. e.g. 120s, 5m.")
+                field("Maximum request size", text: $controller.configuration.maxRequestSize,
+                             prompt: "e.g. 256M", defaultValue: "Splash default when blank",
+                             helpText: "Largest accepted request payload, e.g. inline images. e.g. 256M.")
+                field("Maximum image pixels", text: $controller.configuration.maxImagePixels,
+                             prompt: "e.g. 1048576", defaultValue: "Splash default when blank",
+                             helpText: "Upper bound on pixels per uploaded image; larger images are downscaled.")
+                field("GPU share (%)", text: gpuShareBinding,
+                             prompt: "e.g. 90", defaultValue: "100 when blank",
+                             helpText: "The share of time the engine keeps the GPU at work. Lower values leave the GPU cooler and quieter at some speed cost.")
+                field("Decode gap (ms)", text: decodeGapBinding,
+                             prompt: "e.g. 500", defaultValue: "Splash default when blank",
+                             helpText: "The longest a prompt's prefill runs at once while other requests are decoding, in milliseconds. Limits prefill stalls during busy periods.")
                 HStack {
                     SettingLabel("Disable web UI", defaultValue: "Web UI enabled",
                                  helpText: "Hides Splash's built-in browser chat page. The API remains available.")
@@ -532,6 +578,15 @@ struct SettingsPage: View {
                         .toggleStyle(.switch)
                         .labelsHidden()
                         .accessibilityLabel("Disable web UI")
+                        .disabled(controller.state.isRunning)
+                }
+                HStack {
+                    SettingLabel("Offline mode", defaultValue: "Online",
+                                 helpText: "Start Splash without contacting the Hugging Face Hub — serve only installed models.")
+                    Toggle("", isOn: offlineBinding)
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                        .accessibilityLabel("Offline mode")
                         .disabled(controller.state.isRunning)
                 }
             }
