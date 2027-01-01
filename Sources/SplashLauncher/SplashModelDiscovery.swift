@@ -34,11 +34,32 @@ struct SplashModelDiscovery {
 
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory),
-              isDirectory.boolValue,
-              let entries = try? FileManager.default.contentsOfDirectory(atPath: path) else {
+              isDirectory.boolValue else {
             return false
         }
-        return entries.contains { URL(fileURLWithPath: $0).pathExtension.lowercased() == "gguf" }
+        // Bounded recursive scan (top level plus two levels down): GGUF repos
+        // commonly nest weights in quant subdirectories
+        // (…/Qwen4-35B-A3B-GGUF/UD-Q4_K_XL/model.gguf). The vision/ subtree is
+        // skipped — prepared MLX assemblies carry their own vision/mmproj.gguf,
+        // and finding it would re-trigger the stale-projector failure this gate
+        // exists to prevent.
+        let fm = FileManager.default
+        var queue: [(path: String, depth: Int)] = [(path, 0)]
+        while let (dir, depth) = queue.popLast() {
+            guard let entries = try? fm.contentsOfDirectory(atPath: dir) else { continue }
+            for entry in entries {
+                let full = (dir as NSString).appendingPathComponent(entry)
+                if (entry as NSString).pathExtension.lowercased() == "gguf" { return true }
+                if depth < 2 {
+                    var subIsDirectory: ObjCBool = false
+                    if fm.fileExists(atPath: full, isDirectory: &subIsDirectory),
+                       subIsDirectory.boolValue, entry != "vision" {
+                        queue.append((full, depth + 1))
+                    }
+                }
+            }
+        }
+        return false
     }
 
     /// Builds a stable local model ID from a source directory path and the model's family.

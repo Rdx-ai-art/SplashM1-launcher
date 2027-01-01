@@ -3,6 +3,30 @@ import XCTest
 
 final class SplashServeArgumentsTests: XCTestCase {
 
+    func testMmprojPassedOnlyForGGUFSources() throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? files.removeItem(at: root) }
+        SplashModelDiscovery.resolvedDirectories = [:]
+        SplashModelDiscovery.resolvedDraftDirectories = [:]
+
+        let ggufDir = root.appendingPathComponent("Qwen-GGUF")
+        try files.createDirectory(at: ggufDir, withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: ggufDir.appendingPathComponent("model.gguf"))
+        let mlxDir = root.appendingPathComponent("Qwen-MLX")
+        try files.createDirectory(at: mlxDir, withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: mlxDir.appendingPathComponent("model.safetensors"))
+
+        var configuration = SplashConfiguration()
+        configuration.model = "local/Qwen"
+        configuration.localMmproj = "/tmp/mmproj-BF16.gguf"
+        configuration.localModelDir = ggufDir.path
+        XCTAssertTrue(SplashServeArguments.serveArguments(configuration).contains("--mmproj"))
+
+        configuration.localModelDir = mlxDir.path
+        XCTAssertFalse(SplashServeArguments.serveArguments(configuration).contains("--mmproj"))
+    }
+
     func testServeArgumentsProducesServeSubcommandAndFlags() {
         let arguments = SplashServeArguments.serveArguments(
             SplashConfiguration(model: "incoai/Qwen3.8-27B-Splash", host: "127.0.0.1", port: 8000)
