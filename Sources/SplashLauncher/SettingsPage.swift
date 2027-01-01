@@ -309,6 +309,17 @@ struct SettingsPage: View {
         return URL(fileURLWithPath: path).lastPathComponent + " (custom path)"
     }
 
+    /// Warning text when the selected adapter explicitly targets routed MoE
+    /// experts — Splash refuses such adapters at load. Nil when clean,
+    /// unreadable, or nothing selected.
+    private var selectedLoraExpertWarning: String? {
+        guard let adapter = controller.configuration.loraAdapter, !adapter.isEmpty,
+              let hits = SplashLoraCompatibility.routedExpertTargets(in: adapter),
+              !hits.isEmpty else { return nil }
+        let sample = hits.count == 1 ? hits[0] : "\(hits[0]) (+\(hits.count - 1) more)"
+        return "This adapter targets routed MoE experts (e.g. \(sample)) — Splash does not apply LoRA to routed experts and will refuse it at load. Use an adapter targeting attention / shared-expert projections, or merge it into the weights."
+    }
+
     private var loraDirectoryBinding: Binding<String> {
         Binding(
             get: { controller.configuration.loraDirectory ?? "" },
@@ -476,6 +487,15 @@ struct SettingsPage: View {
                     .labelsHidden()
                     .frame(maxWidth: 320)
                     .disabled(isLocked)
+
+                    if let warning = selectedLoraExpertWarning {
+                        HStack(spacing: 6) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.orange)
+                            Text(warning)
+                                .font(.caption).foregroundStyle(.orange)
+                        }
+                    }
 
                     HStack(spacing: 8) {
                         SettingLabel("LoRA directory", defaultValue: "…/Splash/models/LoRas",
