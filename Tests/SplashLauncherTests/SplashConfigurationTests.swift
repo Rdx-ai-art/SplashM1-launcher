@@ -130,6 +130,7 @@ final class SplashConfigurationTests: XCTestCase {
         configuration.gpuShare = "90"
         configuration.decodeGap = "500"
         configuration.offline = true
+        configuration.loraDirectory = "/tmp/lora-dir"
         let roundTripped = try JSONDecoder().decode(
             SplashConfiguration.self, from: try JSONEncoder().encode(configuration))
         XCTAssertEqual(roundTripped, configuration)
@@ -138,7 +139,7 @@ final class SplashConfigurationTests: XCTestCase {
         // succeed with them nil rather than resetting all settings.
         let data = try JSONEncoder().encode(SplashConfiguration())
         var dict = try JSONSerialization.jsonObject(with: data) as! [String: Any]
-        for key in ["loraAdapter", "maxConcurrentRequests", "queueSize", "gpuShare", "decodeGap", "offline"] {
+        for key in ["loraAdapter", "loraDirectory", "maxConcurrentRequests", "queueSize", "gpuShare", "decodeGap", "offline"] {
             dict.removeValue(forKey: key)
         }
         let legacy = try JSONDecoder().decode(

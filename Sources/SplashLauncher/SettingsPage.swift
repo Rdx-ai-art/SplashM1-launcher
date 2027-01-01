@@ -199,6 +199,9 @@ struct SettingsPage: View {
     @State private var downloadModelId: String = ""
     @State private var downloaderOutput: String = ""
     @StateObject private var downloader = SplashModelDownloader()
+    @State private var downloadLoraId: String = ""
+    @State private var loraDownloaderOutput: String = ""
+    @StateObject private var loraDownloader = SplashLoraDownloader()
     @State private var showingPrepareProgress = false
     @State private var isPreparing = false
     @State private var showingDraftDownload = false
@@ -265,9 +268,52 @@ struct SettingsPage: View {
             set: { controller.configuration.servedModelNames = splitList($0) }
         )
     }
-    private var loraAdapterBinding: Binding<String> {
-        Binding(get: { controller.configuration.loraAdapter ?? "" },
-                set: { controller.configuration.loraAdapter = $0.isEmpty ? nil : $0 })
+    // --- LoRA adapters (Model & connection panel) ---
+
+    /// The folder adapters are looked up in and downloaded to; defaults to
+    /// Splash's models/LoRas directory.
+    private var effectiveLoraDirectory: String {
+        let configured = controller.configuration.loraDirectory?.trimmingCharacters(in: .whitespaces) ?? ""
+        if !configured.isEmpty { return configured }
+        return ("~/Library/Application Support/Splash/models/LoRas" as NSString).expandingTildeInPath
+    }
+
+    private var availableLoras: [String] {
+        SplashLoraDownloader.validAdapterFolders(in: effectiveLoraDirectory)
+    }
+
+    /// Picker selection: an adapter folder name under the LoRA directory, ""
+    /// for none, or "__custom__" for a path outside the directory.
+    private var loraSelection: Binding<String> {
+        Binding(
+            get: {
+                guard let adapter = controller.configuration.loraAdapter, !adapter.isEmpty else { return "" }
+                let dir = effectiveLoraDirectory
+                let relative = adapter.hasPrefix(dir + "/") ? String(adapter.dropFirst(dir.count + 1)) : nil
+                if let relative, !relative.contains("/") { return relative }
+                return "__custom__"
+            },
+            set: { selection in
+                if selection == "" {
+                    controller.configuration.loraAdapter = nil
+                } else if selection != "__custom__" {
+                    controller.configuration.loraAdapter =
+                        (effectiveLoraDirectory as NSString).appendingPathComponent(selection)
+                }
+            }
+        )
+    }
+
+    private var customLoraLabel: String {
+        let path = controller.configuration.loraAdapter ?? ""
+        return URL(fileURLWithPath: path).lastPathComponent + " (custom path)"
+    }
+
+    private var loraDirectoryBinding: Binding<String> {
+        Binding(
+            get: { controller.configuration.loraDirectory ?? "" },
+            set: { controller.configuration.loraDirectory = $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
+        )
     }
     private var maxConcurrentRequestsBinding: Binding<String> {
         Binding(get: { controller.configuration.maxConcurrentRequests ?? "" },
@@ -411,6 +457,95 @@ struct SettingsPage: View {
                     if case .ready = state { refreshModels() }
                 }
 
+                // LoRA adapters — loaded with the selected model via --lora.
+                // Chosen from the LoRA directory or downloaded from the Hub
+                // straight into it.
+                Divider()
+                VStack(alignment: .leading, spacing: 8) {
+                    SettingLabel("LoRA adapter",
+                                 helpText: "A PEFT LoRA adapter loaded alongside the selected model — applied at runtime, weights unchanged. Adapters are folders holding adapter_config.json and adapter_model.safetensors.")
+                    Picker("", selection: loraSelection) {
+                        Text("None").tag("")
+                        ForEach(availableLoras, id: \.self) { name in
+                            Text(name).tag(name)
+                        }
+                        if loraSelection.wrappedValue == "__custom__" {
+                            Text(customLoraLabel).tag("__custom__")
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 320)
+                    .disabled(isLocked)
+
+                    HStack(spacing: 8) {
+                        SettingLabel("LoRA directory", defaultValue: "…/Splash/models/LoRas",
+                                     helpText: "Where adapters are looked up and downloaded. Defaults to Splash's models/LoRas folder.")
+                        TextField("…/Splash/models/LoRas", text: loraDirectoryBinding)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(maxWidth: 260)
+                            .disabled(isLocked)
+                        Button("Choose…") { chooseLoraDirectory() }
+                            .disabled(isLocked)
+                    }
+
+                    SettingLabel("Download LoRA",
+                                 helpText: "Enter a Hugging Face repository ID (e.g. mlx-community/Qwen4-LoRA); the adapter downloads into the LoRA directory above.")
+                    HStack(spacing: 8) {
+                        TextField("owner/repository", text: $downloadLoraId)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(maxWidth: 320)
+                            .disabled(isLocked || loraDownloader.isBusy)
+                        Button("Download") { startLoraDownload() }
+                            .disabled(isLocked || loraDownloader.isBusy
+                                       || downloadLoraId.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                    switch loraDownloader.state {
+                    case .idle:
+                        EmptyView()
+                    case .downloading(let progress, let message):
+                        HStack(spacing: 10) {
+                            ProgressView(value: progress).frame(width: 180)
+                            Text("\(Int(progress * 100))%").font(.callout).monospacedDigit()
+                            Text(message).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            Spacer()
+                            Button("Stop") { loraDownloader.reset() }.font(.caption)
+                        }
+                    case .ready(let names):
+                        HStack(spacing: 8) {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                            Text(names.count == 1
+                                 ? "\(names[0]) downloaded — select it above."
+                                 : "\(names.count) adapters downloaded — select one above.")
+                                .font(.callout)
+                            Spacer()
+                            Button("Dismiss") {
+                                loraDownloader.reset()
+                                downloadLoraId = ""
+                                loraDownloaderOutput = ""
+                            }
+                            .font(.caption)
+                        }
+                    case .failed(let message):
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 8) {
+                                Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
+                                Text(message).font(.caption).foregroundStyle(.red)
+                                Spacer()
+                                Button("Try again") {
+                                    loraDownloader.reset()
+                                    loraDownloaderOutput = ""
+                                }
+                                .font(.caption)
+                            }
+                            if !loraDownloaderOutput.isEmpty {
+                                Text(String(loraDownloaderOutput.suffix(300)))
+                                    .font(.caption2).monospaced().foregroundStyle(.tertiary)
+                                    .lineLimit(3)
+                            }
+                        }
+                    }
+                }
+
                 field("Host", text: $controller.configuration.host,
                              prompt: "127.0.0.1", defaultValue: "127.0.0.1",
                              helpText: "The network address Splash listens on. 127.0.0.1 allows connections from this Mac only; 0.0.0.0 listens on all IPv4 interfaces.")
@@ -475,9 +610,6 @@ struct SettingsPage: View {
                 field("Model aliases", text: aliases,
                              prompt: "Comma-separated names", defaultValue: "None",
                              helpText: "Extra names that API clients can use for the loaded model. Separate names with commas. This does not load additional models.")
-                field("LoRA adapter directory", text: loraAdapterBinding,
-                             prompt: "e.g. ~/adapters/my-lora", defaultValue: "None when blank",
-                             helpText: "Optional local PEFT LoRA adapter directory loaded with the model. Works for Hub and local models.")
                 HStack {
                     SettingLabel("Reasoning effort", helpText: "The default thinking level when a request does not specify one. Model default leaves the choice to the model. Higher levels may take longer and use more tokens.")
                     Picker("", selection: $controller.configuration.defaultReasoningEffort) {
@@ -1457,6 +1589,31 @@ struct SettingsPage: View {
         if !trimmed.isEmpty { return trimmed }
         if parsed != "local/default" { return parsed }
         return "local/\(URL(fileURLWithPath: modelDir).lastPathComponent)"
+    }
+
+    private func chooseLoraDirectory() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Choose"
+        panel.message = "Choose the folder that holds your LoRA adapter folders"
+        if panel.runModal() == .OK, let url = panel.url {
+            controller.configuration.loraDirectory = url.path
+        }
+    }
+
+    private func startLoraDownload() {
+        loraDownloaderOutput = ""
+        loraDownloader.download(repoId: downloadLoraId,
+                                destinationDirectory: effectiveLoraDirectory) { line in
+            Task { @MainActor in
+                self.loraDownloaderOutput += line + "\n"
+                if self.loraDownloaderOutput.count > 4000 {
+                    self.loraDownloaderOutput = String(self.loraDownloaderOutput.suffix(2000))
+                }
+            }
+        }
     }
 
     /// Runs the Hub download through the selected engine version, resolving

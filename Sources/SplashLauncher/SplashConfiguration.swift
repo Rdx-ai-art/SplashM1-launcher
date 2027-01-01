@@ -15,6 +15,7 @@ struct SplashConfiguration: Codable, Equatable {
     // Engine 1.9.x additions — Optional so JSON saved by older builds (which
     // lack these keys) still decodes; nil means "Splash default".
     var loraAdapter: String? = nil
+    var loraDirectory: String? = nil
     var maxConcurrentRequests: String? = nil
     var queueSize: String? = nil
     var gpuShare: String? = nil
