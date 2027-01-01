@@ -24,7 +24,7 @@ enum SplashLoraCompatibility {
             return nil
         }
         var hits: [String] = []
-        for key in ("target_modules", "target_parameters") {
+        for key in ["target_modules", "target_parameters"] {
             guard let raw = json[key] else { continue }
             for entry in expanded(raw) where !looksLikeRegex(entry) && entry.contains(".experts.") {
                 hits.append(entry)
