@@ -411,11 +411,11 @@ struct SettingsPage: View {
                     switch downloader.state {
                     case .idle:
                         EmptyView()
-                    case .downloading(let progress):
+                    case .downloading(let progress, let message):
                         HStack(spacing: 10) {
                             ProgressView(value: progress).frame(width: 180)
                             Text("\(Int(progress * 100))%").font(.callout).monospacedDigit()
-                            Text("Downloading — Splash prepares the model and any compatible draft…")
+                            Text(message)
                                 .font(.caption).foregroundStyle(.secondary)
                             Spacer()
                             Button("Stop") { downloader.reset() }.font(.caption)
