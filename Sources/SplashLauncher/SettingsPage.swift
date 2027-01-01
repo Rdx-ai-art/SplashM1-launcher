@@ -225,6 +225,7 @@ struct SettingsPage: View {
         [
             FlagInfo(option: "--activations", value: "Activation precision (auto | bf16)"),
             FlagInfo(option: "--allow-idle-sleep", value: "Allow system sleep"),
+            FlagInfo(option: "--allowed-host", value: "Extra HTTP Host names (repeatable)"),
             FlagInfo(option: "--allowed-origin", value: "Browser origins (repeatable)"),
             FlagInfo(option: "--ane-ffn-minimum-rows", value: "Least rows for an ANE FFN split"),
             FlagInfo(option: "--ane-ffn-share", value: "ANE share of the prefill FFN"),
