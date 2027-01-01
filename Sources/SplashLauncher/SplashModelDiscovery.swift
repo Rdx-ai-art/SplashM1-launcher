@@ -25,6 +25,43 @@ struct SplashModelDiscovery {
     /// a "reasoning" field fall back to SplashConfiguration's built-in guesses.
     static var reasoningMetadata: [String: Reasoning] = [:]
 
+    /// True when a local model source is a GGUF file or a directory containing
+    /// GGUF weights. MLX checkpoints keep their vision tower in the checkpoint
+    /// and cannot be launched with a separate GGUF mmproj file.
+    static func isGGUFModel(at path: String) -> Bool {
+        let url = URL(fileURLWithPath: path)
+        if url.pathExtension.lowercased() == "gguf" { return true }
+
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory),
+              isDirectory.boolValue else {
+            return false
+        }
+        // Bounded recursive scan (top level plus two levels down): GGUF repos
+        // commonly nest weights in quant subdirectories
+        // (…/Qwen4-35B-A3B-GGUF/UD-Q4_K_XL/model.gguf). The vision/ subtree is
+        // skipped — prepared MLX assemblies carry their own vision/mmproj.gguf,
+        // and finding it would re-trigger the stale-projector failure this gate
+        // exists to prevent.
+        let fm = FileManager.default
+        var queue: [(path: String, depth: Int)] = [(path, 0)]
+        while let (dir, depth) = queue.popLast() {
+            guard let entries = try? fm.contentsOfDirectory(atPath: dir) else { continue }
+            for entry in entries {
+                let full = (dir as NSString).appendingPathComponent(entry)
+                if (entry as NSString).pathExtension.lowercased() == "gguf" { return true }
+                if depth < 2 {
+                    var subIsDirectory: ObjCBool = false
+                    if fm.fileExists(atPath: full, isDirectory: &subIsDirectory),
+                       subIsDirectory.boolValue, entry != "vision" {
+                        queue.append((full, depth + 1))
+                    }
+                }
+            }
+        }
+        return false
+    }
+
     /// Builds a stable local model ID from a source directory path and the model's family.
     /// Splash names every same-family assembly `local/<family>`, which collides when several
     /// variants (different quants, abliterated vs original) share one family. This derives a

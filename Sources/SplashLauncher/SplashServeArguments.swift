@@ -34,17 +34,17 @@ enum SplashServeArguments {
         }
         // Local model flags (Splash 1.5.0+) — only for local/ models
         if configuration.model.hasPrefix("local/") {
-            if let resolvedPath = SplashModelDiscovery.resolvedDirectories[configuration.model] {
-                arguments += ["--model-dir", resolvedPath]
-            } else if !configuration.localModelDir.isEmpty {
-                arguments += ["--model-dir", configuration.localModelDir]
-            }
+            let modelPath = SplashModelDiscovery.resolvedDirectories[configuration.model] ?? configuration.localModelDir
+            if !modelPath.isEmpty { arguments += ["--model-dir", modelPath] }
             if !configuration.localDraftModel.isEmpty {
                 arguments += ["--draft-model", configuration.localDraftModel]
             } else if let draftPath = SplashModelDiscovery.resolvedDraftDirectories[configuration.model] {
                 arguments += ["--draft-model", draftPath]
             }
-            if !configuration.localMmproj.isEmpty { arguments += ["--mmproj", configuration.localMmproj] }
+            if !configuration.localMmproj.isEmpty,
+               SplashModelDiscovery.isGGUFModel(at: modelPath) {
+                arguments += ["--mmproj", configuration.localMmproj]
+            }
         }
         return arguments
     }

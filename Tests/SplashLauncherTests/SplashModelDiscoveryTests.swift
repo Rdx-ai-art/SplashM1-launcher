@@ -159,6 +159,36 @@ final class SplashModelDiscoveryTests: XCTestCase {
                        SplashModelDiscovery.Reasoning(thinks: true, efforts: ["low", "medium", "xhigh"], defaultEffort: "xhigh"))
     }
 
+    func testIsGGUFModelDetectsWeightsAtAnyBoundedDepth() throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? files.removeItem(at: root) }
+        try files.createDirectory(at: root, withIntermediateDirectories: true)
+        // A .gguf file source counts directly.
+        let file = root.appendingPathComponent("model.gguf")
+        try Data("x".utf8).write(to: file)
+        XCTAssertTrue(SplashModelDiscovery.isGGUFModel(at: file.path))
+        // Weights directly inside the directory.
+        let flat = root.appendingPathComponent("flat")
+        try files.createDirectory(at: flat, withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: flat.appendingPathComponent("Q.gguf"))
+        XCTAssertTrue(SplashModelDiscovery.isGGUFModel(at: flat.path))
+        // Weights nested one level down (unsloth-style repo root).
+        let nested = root.appendingPathComponent("repo/Qwen4-35B-A3B-GGUF")
+        try files.createDirectory(at: nested.appendingPathComponent("UD-Q4_K_XL"), withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: nested.appendingPathComponent("UD-Q4_K_XL/model.gguf"))
+        XCTAssertTrue(SplashModelDiscovery.isGGUFModel(at: nested.path))
+        // A prepared MLX assembly carries its own vision/mmproj.gguf — that
+        // must NOT count, or the stale-projector gate re-triggers.
+        let mlx = root.appendingPathComponent("mlx-assem")
+        try files.createDirectory(at: mlx.appendingPathComponent("vision"), withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: mlx.appendingPathComponent("vision/mmproj.gguf"))
+        XCTAssertFalse(SplashModelDiscovery.isGGUFModel(at: mlx.path))
+        // Empty and missing paths are not GGUF.
+        XCTAssertFalse(SplashModelDiscovery.isGGUFModel(at: ""))
+        XCTAssertFalse(SplashModelDiscovery.isGGUFModel(at: root.appendingPathComponent("absent").path))
+    }
+
     func testFindsNewAssembliesAndVariantsAlongsideLegacyPackages() throws {
         let files = FileManager.default
         let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
