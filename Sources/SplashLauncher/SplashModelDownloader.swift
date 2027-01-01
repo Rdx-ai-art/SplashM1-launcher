@@ -76,7 +76,7 @@ final class SplashModelDownloader: ObservableObject {
             return
         }
         requestedModelId = trimmed
-        outputHandler = outputHandler
+        self.outputHandler = outputHandler
         repoProgress = [:]
         sawDownloadEvent = false
         sawErrorEvent = false
