@@ -181,6 +181,17 @@ struct SplashConfiguration: Codable, Equatable {
         samplingMinP = preset.values["min_p"]
     }
 
+    /// Clears every sampling field so the model family's published defaults apply.
+    mutating func clearSampling() {
+        samplingTemperature = nil
+        samplingTopP = nil
+        samplingTopK = nil
+        samplingPresencePenalty = nil
+        samplingFrequencyPenalty = nil
+        samplingRepetitionPenalty = nil
+        samplingMinP = nil
+    }
+
     var validationError: String? {
         let modelPattern = #"^[A-Za-z0-9_](?:[A-Za-z0-9._-]*[A-Za-z0-9_])?/[A-Za-z0-9_](?:[A-Za-z0-9._-]{0,94}[A-Za-z0-9_])?$"#
         let pathPattern = #"/[A-Za-z0-9._/-]+"#

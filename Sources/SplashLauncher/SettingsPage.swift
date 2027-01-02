@@ -651,30 +651,36 @@ struct SettingsPage: View {
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     SettingLabel("Default sampling",
-                                 helpText: "Server-wide defaults for requests that set no sampling parameters of their own; a value sent with a request always wins. Blank fields use the model family's published defaults (Splash 1.7.8+). Save the fields as a named preset to reuse a combination; editing any field switches the picker back to Custom.")
+                                 helpText: "Server-wide defaults for requests that set no sampling parameters of their own; a value sent with a request always wins. Blank fields use the model family's published defaults (Splash 1.7.8+). Pick 'None' to fall back to those defaults, or save the current fields as a named preset: 'Update' overwrites the selected preset, 'Save as new…' creates another. Editing any field switches the picker back to Custom.")
                     HStack(spacing: 8) {
                         Picker("", selection: samplingPresetSelection) {
+                            Text("None (server defaults)").tag("none")
                             Text("Custom").tag("")
                             ForEach(controller.configuration.samplingPresets ?? [], id: \.name) { preset in
                                 Text(preset.name).tag(preset.name)
                             }
                         }
                         .labelsHidden()
-                        .frame(maxWidth: 200)
-                        Button("Save as preset…") {
-                            newPresetName = ""
+                        .frame(maxWidth: 220)
+                        .disabled(isLocked)
+                        Button("Update") { updateMatchedPreset() }
+                            .disabled(isLocked || !canUpdateMatchedPreset)
+                        Button("Save as new…") {
+                            newPresetName = matchedSamplingPresetName.map { "\($0) copy" } ?? ""
                             showingSavePresetAlert = true
                         }
+                        .disabled(isLocked)
                         if matchedSamplingPresetName != nil {
                             Button("Delete") { deleteSamplingPreset() }
+                                .disabled(isLocked)
                         }
                     }
-                    .alert("Save sampling preset", isPresented: $showingSavePresetAlert) {
+                    .alert("Save as new preset", isPresented: $showingSavePresetAlert) {
                         TextField("Preset name", text: $newPresetName)
                         Button("Save") { saveSamplingPreset() }
                         Button("Cancel", role: .cancel) { }
                     } message: {
-                        Text("Saves the current field values under this name. Saving an existing name updates it.")
+                        Text("Saves the current field values under this name. An existing name is updated.")
                     }
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 10) {
                         samplingCell("Temperature", placeholder: "e.g. 0.7", text: samplingBinding(\.samplingTemperature))
@@ -685,8 +691,8 @@ struct SettingsPage: View {
                         samplingCell("Repetition penalty", placeholder: "e.g. 1", text: samplingBinding(\.samplingRepetitionPenalty))
                         samplingCell("min p", placeholder: "e.g. 0.05", text: samplingBinding(\.samplingMinP))
                     }
+                    .disabled(isLocked)
                 }
-                .disabled(isLocked)
                 HStack {
                     SettingLabel("KV cache format", helpText: "Precision of the context cache. int8 uses less memory; bf16 uses more memory for higher precision. nvfp4 stores the 4-bit KV Qwen4-35B-A3B was trained with, in about 0.58× int8's memory — that model only.")
                     Picker("", selection: $controller.configuration.kvFormat) {
@@ -1324,15 +1330,43 @@ struct SettingsPage: View {
         return controller.configuration.samplingPresets?.first { $0.values == current }?.name
     }
 
-    /// Preset picker: selecting a saved preset fills the fields with its
-    /// values; "Custom" leaves them as edited.
+    /// True when a saved preset is selected and the fields have drifted from it.
+    private var canUpdateMatchedPreset: Bool {
+        guard let name = matchedSamplingPresetName,
+              let preset = controller.configuration.samplingPresets?.first(where: { $0.name == name }) else { return false }
+        return preset.values != controller.configuration.currentSamplingValues
+    }
+
+    private func updateMatchedPreset() {
+        guard let name = matchedSamplingPresetName,
+              var presets = controller.configuration.samplingPresets,
+              let index = presets.firstIndex(where: { $0.name == name }) else { return }
+        presets[index].values = controller.configuration.currentSamplingValues
+        controller.configuration.samplingPresets = presets
+    }
+
+    /// Preset picker: "none" clears every field (server defaults), "" is
+    /// Custom (fields as edited), a name applies that preset. The selection
+    /// is derived from the current field values, so editing a field flips
+    /// the picker back to Custom automatically.
     private var samplingPresetSelection: Binding<String> {
         Binding(
-            get: { matchedSamplingPresetName ?? "" },
-            set: { name in
-                guard !name.isEmpty,
-                      let preset = controller.configuration.samplingPresets?.first(where: { $0.name == name }) else { return }
-                controller.configuration.applySamplingPreset(preset)
+            get: {
+                let current = controller.configuration.currentSamplingValues
+                if current.isEmpty { return "none" }
+                return controller.configuration.samplingPresets?.first { $0.values == current }?.name ?? ""
+            },
+            set: { selection in
+                switch selection {
+                case "none":
+                    controller.configuration.clearSampling()
+                case "":
+                    break // Custom — fields stay as edited.
+                default:
+                    if let preset = controller.configuration.samplingPresets?.first(where: { $0.name == selection }) {
+                        controller.configuration.applySamplingPreset(preset)
+                    }
+                }
             }
         )
     }

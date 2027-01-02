@@ -170,6 +170,10 @@ final class SplashConfigurationTests: XCTestCase {
         let data = try JSONEncoder().encode(configuration)
         let decoded = try JSONDecoder().decode(SplashConfiguration.self, from: data)
         XCTAssertEqual(decoded.samplingPresets, [preset])
+
+        // Clearing empties every field so the family defaults apply.
+        configuration.clearSampling()
+        XCTAssertTrue(configuration.currentSamplingValues.isEmpty)
     }
 
     func testDefaults() {
