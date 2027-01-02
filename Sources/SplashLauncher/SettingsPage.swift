@@ -241,13 +241,16 @@ struct SettingsPage: View {
             FlagInfo(option: "--cached-states", value: "Cached state storage (int8 | exact)"),
             FlagInfo(option: "--chat-template-file", value: "Custom Jinja chat template file"),
             FlagInfo(option: "--contended-prefill-rows", value: "Smallest prefill under contention"),
+            FlagInfo(option: "--decode-gap", value: "Longest concurrent prefill while decoding (ms)"),
             FlagInfo(option: "--decode-share", value: "Decode time ratio"),
             FlagInfo(option: "--disable-ane", value: "GPU-only prefill"),
             FlagInfo(option: "--draft-revision", value: "Draft branch, tag, or commit"),
             FlagInfo(option: "--expert-memory", value: "Expert cache size"),
+            FlagInfo(option: "--gpu-share", value: "Share of time the GPU stays busy (%, default 100)"),
             FlagInfo(option: "--language-only", value: "Skip vision"),
             FlagInfo(option: "--loop-adapter", value: "Looped Qwen4 adapter folder"),
             FlagInfo(option: "--max-cache-disk-writes", value: "Daily write budget"),
+            FlagInfo(option: "--max-request-size", value: "Largest HTTP request body (e.g. 128MB)"),
             FlagInfo(option: "--ple-memory", value: "PLE table memory"),
             FlagInfo(option: "--prefill-bound-ms", value: "Prefill buffer bound (ms)"),
             FlagInfo(option: "--prefill-bound-scope", value: "Prefill bound scope (buffer | command)"),
@@ -336,14 +339,6 @@ struct SettingsPage: View {
     private var queueSizeBinding: Binding<String> {
         Binding(get: { controller.configuration.queueSize ?? "" },
                 set: { controller.configuration.queueSize = $0.isEmpty ? nil : $0 })
-    }
-    private var gpuShareBinding: Binding<String> {
-        Binding(get: { controller.configuration.gpuShare ?? "" },
-                set: { controller.configuration.gpuShare = $0.isEmpty ? nil : $0 })
-    }
-    private var decodeGapBinding: Binding<String> {
-        Binding(get: { controller.configuration.decodeGap ?? "" },
-                set: { controller.configuration.decodeGap = $0.isEmpty ? nil : $0 })
     }
     private var offlineBinding: Binding<Bool> {
         Binding(get: { controller.configuration.offline ?? false },
@@ -746,18 +741,9 @@ struct SettingsPage: View {
                 field("Request timeout", text: $controller.configuration.requestTimeout,
                              prompt: "e.g. 120s", defaultValue: "Automatic when blank",
                              helpText: "Maximum time to wait for a request to complete before timing out. e.g. 120s, 5m.")
-                field("Maximum request size", text: $controller.configuration.maxRequestSize,
-                             prompt: "e.g. 256M", defaultValue: "Splash default when blank",
-                             helpText: "Largest accepted request payload, e.g. inline images. e.g. 256M.")
                 field("Maximum image pixels", text: $controller.configuration.maxImagePixels,
                              prompt: "e.g. 1048576", defaultValue: "Splash default when blank",
                              helpText: "Upper bound on pixels per uploaded image; larger images are downscaled.")
-                field("GPU share (%)", text: gpuShareBinding,
-                             prompt: "e.g. 90", defaultValue: "100 when blank",
-                             helpText: "The share of time the engine keeps the GPU at work. Lower values leave the GPU cooler and quieter at some speed cost.")
-                field("Decode gap (ms)", text: decodeGapBinding,
-                             prompt: "e.g. 500", defaultValue: "Splash default when blank",
-                             helpText: "The longest a prompt's prefill runs at once while other requests are decoding, in milliseconds. Limits prefill stalls during busy periods.")
                 HStack {
                     SettingLabel("Disable web UI", defaultValue: "Web UI enabled",
                                  helpText: "Hides Splash's built-in browser chat page. The API remains available.")
