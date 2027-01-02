@@ -203,6 +203,7 @@ struct SettingsPage: View {
     @State private var loraDownloaderOutput: String = ""
     @StateObject private var loraDownloader = SplashLoraDownloader()
     @State private var showingSavePresetAlert = false
+    @State private var showingDeletePresetAlert = false
     @State private var newPresetName = ""
     @State private var showingPrepareProgress = false
     @State private var isPreparing = false
@@ -651,7 +652,7 @@ struct SettingsPage: View {
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     SettingLabel("Default sampling",
-                                 helpText: "Server-wide defaults for requests that set no sampling parameters of their own; a value sent with a request always wins. Blank fields use the model family's published defaults (Splash 1.7.8+). Pick 'None' to fall back to those defaults, or save the current fields as a named preset: 'Update' overwrites the selected preset, 'Save as new…' creates another. Editing any field switches the picker back to Custom.")
+                                 helpText: "Server-wide defaults for requests that set no sampling parameters of their own; a value sent with a request always wins. Blank fields use the model family's published defaults (Splash 1.7.8+). Pick 'None' to fall back to those defaults, or select a preset and edit the fields freely — 'Update' saves your changes into the selected preset, 'Save as new…' creates another.")
                     HStack(spacing: 8) {
                         Picker("", selection: samplingPresetSelection) {
                             Text("None (server defaults)").tag("none")
@@ -663,15 +664,16 @@ struct SettingsPage: View {
                         .labelsHidden()
                         .frame(maxWidth: 220)
                         .disabled(isLocked)
-                        Button("Update") { updateMatchedPreset() }
-                            .disabled(isLocked || !canUpdateMatchedPreset)
+                        Button("Update") { updateSelectedPreset() }
+                            .disabled(isLocked || !isSelectedRealPreset)
                         Button("Save as new…") {
-                            newPresetName = matchedSamplingPresetName.map { "\($0) copy" } ?? ""
+                            let tag = selectedSamplingPresetTag
+                            newPresetName = (tag.isEmpty || tag == "none") ? "" : "\(tag) copy"
                             showingSavePresetAlert = true
                         }
                         .disabled(isLocked)
-                        if matchedSamplingPresetName != nil {
-                            Button("Delete") { deleteSamplingPreset() }
+                        if isSelectedRealPreset {
+                            Button("Delete") { showingDeletePresetAlert = true }
                                 .disabled(isLocked)
                         }
                     }
@@ -681,6 +683,12 @@ struct SettingsPage: View {
                         Button("Cancel", role: .cancel) { }
                     } message: {
                         Text("Saves the current field values under this name. An existing name is updated.")
+                    }
+                    .confirmationDialog("Delete sampling preset?", isPresented: $showingDeletePresetAlert, titleVisibility: .visible) {
+                        Button("Delete \"\(selectedSamplingPresetTag)\"", role: .destructive) { deleteSelectedPreset() }
+                        Button("Cancel", role: .cancel) { }
+                    } message: {
+                        Text("Removes the saved combination. The current field values stay as they are.")
                     }
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 10) {
                         samplingCell("Temperature", placeholder: "e.g. 0.7", text: samplingBinding(\.samplingTemperature))
@@ -1323,22 +1331,22 @@ struct SettingsPage: View {
 
     private var isLocked: Bool { controller.state.isRunning }
 
-    /// Name of the saved preset whose values exactly match the current
-    /// fields, or nil when none do (the picker then shows "Custom").
-    private var matchedSamplingPresetName: String? {
-        let current = controller.configuration.currentSamplingValues
-        return controller.configuration.samplingPresets?.first { $0.values == current }?.name
+    /// The explicitly selected preset tag ("none", "" = Custom, or a preset
+    /// name). Editing fields never changes it — Update saves edits into the
+    /// selected preset.
+    private var selectedSamplingPresetTag: String {
+        controller.configuration.samplingPresetSelection ?? ""
     }
 
-    /// True when a saved preset is selected and the fields have drifted from it.
-    private var canUpdateMatchedPreset: Bool {
-        guard let name = matchedSamplingPresetName,
-              let preset = controller.configuration.samplingPresets?.first(where: { $0.name == name }) else { return false }
-        return preset.values != controller.configuration.currentSamplingValues
+    /// True when the selection names an existing preset (Update/Delete apply).
+    private var isSelectedRealPreset: Bool {
+        let tag = selectedSamplingPresetTag
+        guard !tag.isEmpty, tag != "none" else { return false }
+        return controller.configuration.samplingPresets?.contains { $0.name == tag } ?? false
     }
 
-    private func updateMatchedPreset() {
-        guard let name = matchedSamplingPresetName,
+    private func updateSelectedPreset() {
+        guard let name = controller.configuration.samplingPresetSelection, !name.isEmpty, name != "none",
               var presets = controller.configuration.samplingPresets,
               let index = presets.firstIndex(where: { $0.name == name }) else { return }
         presets[index].values = controller.configuration.currentSamplingValues
@@ -1347,16 +1355,17 @@ struct SettingsPage: View {
 
     /// Preset picker: "none" clears every field (server defaults), "" is
     /// Custom (fields as edited), a name applies that preset. The selection
-    /// is derived from the current field values, so editing a field flips
-    /// the picker back to Custom automatically.
+    /// is explicit and survives field edits; "None" displays as Custom once
+    /// the fields hold values again.
     private var samplingPresetSelection: Binding<String> {
         Binding(
             get: {
-                let current = controller.configuration.currentSamplingValues
-                if current.isEmpty { return "none" }
-                return controller.configuration.samplingPresets?.first { $0.values == current }?.name ?? ""
+                let tag = selectedSamplingPresetTag
+                if tag == "none", !controller.configuration.currentSamplingValues.isEmpty { return "" }
+                return tag
             },
             set: { selection in
+                controller.configuration.samplingPresetSelection = selection.isEmpty ? nil : selection
                 switch selection {
                 case "none":
                     controller.configuration.clearSampling()
@@ -1383,12 +1392,14 @@ struct SettingsPage: View {
         }
         presets.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         controller.configuration.samplingPresets = presets
+        controller.configuration.samplingPresetSelection = name
         newPresetName = ""
     }
 
-    private func deleteSamplingPreset() {
-        guard let name = matchedSamplingPresetName else { return }
+    private func deleteSelectedPreset() {
+        guard let name = controller.configuration.samplingPresetSelection else { return }
         controller.configuration.samplingPresets?.removeAll { $0.name == name }
+        controller.configuration.samplingPresetSelection = nil // fields keep their values
     }
 
     /// Binding for an optional sampling field: empty text stores nil so saved

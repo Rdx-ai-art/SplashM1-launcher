@@ -53,6 +53,10 @@ struct SplashConfiguration: Codable, Equatable {
     // preset picker. Optional like the fields above: a new non-optional
     // field breaks decoding of settings saved by older builds.
     var samplingPresets: [SamplingPreset]? = nil
+    // Explicitly selected preset tag ("none", "" = Custom, or a preset name).
+    // Optional like the fields above: a new non-optional field breaks decoding
+    // of settings saved by older builds.
+    var samplingPresetSelection: String? = nil
 
     // Local model settings (Splash 1.5.0+)
     var localModelId: String = ""
