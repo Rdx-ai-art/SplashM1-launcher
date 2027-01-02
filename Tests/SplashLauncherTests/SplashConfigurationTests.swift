@@ -131,6 +131,7 @@ final class SplashConfigurationTests: XCTestCase {
         configuration.decodeGap = "500"
         configuration.offline = true
         configuration.loraDirectory = "/tmp/lora-dir"
+        configuration.samplingPresets = [SplashConfiguration.SamplingPreset(name: "X", values: ["temperature": "0.5"])]
         let roundTripped = try JSONDecoder().decode(
             SplashConfiguration.self, from: try JSONEncoder().encode(configuration))
         XCTAssertEqual(roundTripped, configuration)
@@ -139,13 +140,36 @@ final class SplashConfigurationTests: XCTestCase {
         // succeed with them nil rather than resetting all settings.
         let data = try JSONEncoder().encode(SplashConfiguration())
         var dict = try JSONSerialization.jsonObject(with: data) as! [String: Any]
-        for key in ["loraAdapter", "loraDirectory", "maxConcurrentRequests", "queueSize", "gpuShare", "decodeGap", "offline"] {
+        for key in ["loraAdapter", "loraDirectory", "maxConcurrentRequests", "queueSize", "gpuShare", "decodeGap", "offline", "samplingPresets"] {
             dict.removeValue(forKey: key)
         }
         let legacy = try JSONDecoder().decode(
             SplashConfiguration.self, from: try JSONSerialization.data(withJSONObject: dict))
         XCTAssertNil(legacy.loraAdapter)
         XCTAssertNil(legacy.offline)
+    }
+
+    func testSamplingPresetsRoundTripAndApply() throws {
+        var configuration = SplashConfiguration()
+        configuration.samplingTemperature = "0.6"
+        configuration.samplingTopP = " 0.90 "
+        XCTAssertEqual(configuration.currentSamplingValues, ["temperature": "0.6", "top_p": "0.90"])
+
+        let preset = SplashConfiguration.SamplingPreset(name: "Coding",
+                                                        values: configuration.currentSamplingValues)
+        configuration.samplingPresets = [preset]
+        configuration.samplingTemperature = "9.9"  // drift away from the preset
+
+        // Re-applying restores the combination and clears absent parameters.
+        configuration.applySamplingPreset(preset)
+        XCTAssertEqual(configuration.samplingTemperature, "0.6")
+        XCTAssertEqual(configuration.samplingTopP, "0.90")
+        XCTAssertNil(configuration.samplingTopK)
+
+        // Codable round-trip.
+        let data = try JSONEncoder().encode(configuration)
+        let decoded = try JSONDecoder().decode(SplashConfiguration.self, from: data)
+        XCTAssertEqual(decoded.samplingPresets, [preset])
     }
 
     func testDefaults() {

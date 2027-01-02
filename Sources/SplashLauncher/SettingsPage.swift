@@ -202,6 +202,8 @@ struct SettingsPage: View {
     @State private var downloadLoraId: String = ""
     @State private var loraDownloaderOutput: String = ""
     @StateObject private var loraDownloader = SplashLoraDownloader()
+    @State private var showingSavePresetAlert = false
+    @State private var newPresetName = ""
     @State private var showingPrepareProgress = false
     @State private var isPreparing = false
     @State private var showingDraftDownload = false
@@ -649,7 +651,31 @@ struct SettingsPage: View {
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     SettingLabel("Default sampling",
-                                 helpText: "Server-wide defaults for requests that set no sampling parameters of their own; a value sent with a request always wins. Blank fields use the model family's published defaults (Splash 1.7.8+).")
+                                 helpText: "Server-wide defaults for requests that set no sampling parameters of their own; a value sent with a request always wins. Blank fields use the model family's published defaults (Splash 1.7.8+). Save the fields as a named preset to reuse a combination; editing any field switches the picker back to Custom.")
+                    HStack(spacing: 8) {
+                        Picker("", selection: samplingPresetSelection) {
+                            Text("Custom").tag("")
+                            ForEach(controller.configuration.samplingPresets ?? [], id: \.name) { preset in
+                                Text(preset.name).tag(preset.name)
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(maxWidth: 200)
+                        Button("Save as preset…") {
+                            newPresetName = ""
+                            showingSavePresetAlert = true
+                        }
+                        if matchedSamplingPresetName != nil {
+                            Button("Delete") { deleteSamplingPreset() }
+                        }
+                    }
+                    .alert("Save sampling preset", isPresented: $showingSavePresetAlert) {
+                        TextField("Preset name", text: $newPresetName)
+                        Button("Save") { saveSamplingPreset() }
+                        Button("Cancel", role: .cancel) { }
+                    } message: {
+                        Text("Saves the current field values under this name. Saving an existing name updates it.")
+                    }
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 10) {
                         samplingCell("Temperature", placeholder: "e.g. 0.7", text: samplingBinding(\.samplingTemperature))
                         samplingCell("Top p", placeholder: "e.g. 0.95", text: samplingBinding(\.samplingTopP))
@@ -1290,6 +1316,46 @@ struct SettingsPage: View {
     }
 
     private var isLocked: Bool { controller.state.isRunning }
+
+    /// Name of the saved preset whose values exactly match the current
+    /// fields, or nil when none do (the picker then shows "Custom").
+    private var matchedSamplingPresetName: String? {
+        let current = controller.configuration.currentSamplingValues
+        return controller.configuration.samplingPresets?.first { $0.values == current }?.name
+    }
+
+    /// Preset picker: selecting a saved preset fills the fields with its
+    /// values; "Custom" leaves them as edited.
+    private var samplingPresetSelection: Binding<String> {
+        Binding(
+            get: { matchedSamplingPresetName ?? "" },
+            set: { name in
+                guard !name.isEmpty,
+                      let preset = controller.configuration.samplingPresets?.first(where: { $0.name == name }) else { return }
+                controller.configuration.applySamplingPreset(preset)
+            }
+        )
+    }
+
+    private func saveSamplingPreset() {
+        let name = newPresetName.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty else { return }
+        var presets = controller.configuration.samplingPresets ?? []
+        if let index = presets.firstIndex(where: { $0.name == name }) {
+            presets[index].values = controller.configuration.currentSamplingValues
+        } else {
+            presets.append(SplashConfiguration.SamplingPreset(name: name,
+                                                              values: controller.configuration.currentSamplingValues))
+        }
+        presets.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        controller.configuration.samplingPresets = presets
+        newPresetName = ""
+    }
+
+    private func deleteSamplingPreset() {
+        guard let name = matchedSamplingPresetName else { return }
+        controller.configuration.samplingPresets?.removeAll { $0.name == name }
+    }
 
     /// Binding for an optional sampling field: empty text stores nil so saved
     /// settings stay clean and the engine only receives flags that are set.

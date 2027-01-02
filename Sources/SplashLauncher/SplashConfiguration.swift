@@ -49,6 +49,10 @@ struct SplashConfiguration: Codable, Equatable {
     var samplingFrequencyPenalty: String? = nil
     var samplingRepetitionPenalty: String? = nil
     var samplingMinP: String? = nil
+    // Named sampling combinations, selectable from the Default sampling
+    // preset picker. Optional like the fields above: a new non-optional
+    // field breaks decoding of settings saved by older builds.
+    var samplingPresets: [SamplingPreset]? = nil
 
     // Local model settings (Splash 1.5.0+)
     var localModelId: String = ""
@@ -146,6 +150,35 @@ struct SplashConfiguration: Codable, Equatable {
             }
         }
         return result
+    }
+
+    /// A named snapshot of the sampling fields, selectable from the
+    /// Default sampling preset picker. `values` holds only non-blank
+    /// parameters (engine parameter name → value).
+    struct SamplingPreset: Codable, Equatable {
+        var name: String
+        var values: [String: String]
+    }
+
+    /// Current sampling values as engine-name → trimmed-value pairs, blanks skipped.
+    var currentSamplingValues: [String: String] {
+        var values: [String: String] = [:]
+        for pair in samplingDefaults {
+            values[pair.name] = pair.value
+        }
+        return values
+    }
+
+    /// Applies a preset's values to the sampling fields; parameters absent
+    /// from the preset are cleared so the combination applies exactly.
+    mutating func applySamplingPreset(_ preset: SamplingPreset) {
+        samplingTemperature = preset.values["temperature"]
+        samplingTopP = preset.values["top_p"]
+        samplingTopK = preset.values["top_k"]
+        samplingPresencePenalty = preset.values["presence_penalty"]
+        samplingFrequencyPenalty = preset.values["frequency_penalty"]
+        samplingRepetitionPenalty = preset.values["repetition_penalty"]
+        samplingMinP = preset.values["min_p"]
     }
 
     var validationError: String? {
